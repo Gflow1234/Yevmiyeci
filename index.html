@@ -307,6 +307,9 @@
       const [selectedKey, setSelectedKey] = useState(null);
       const [profileOpen, setProfileOpen] = useState(false);
       const [isAdmin, setIsAdmin] = useState(false);
+      const [notifications, setNotifications] = useState([]);
+      const [readNotificationIds, setReadNotificationIds] = useState([]);
+      const [notificationsOpen, setNotificationsOpen] = useState(false);
 
       const [isDirty, setIsDirty] = useState(false);
       const [pendingTab, setPendingTab] = useState(null);
@@ -338,6 +341,47 @@
         });
         return unsubscribe;
       }, []);
+
+      useEffect(() => {
+        if (!user || !firebaseDb) {
+          setNotifications([]);
+          setReadNotificationIds([]);
+          return;
+        }
+        const stopAnnouncements = firebaseDb.collection("announcements").onSnapshot((snap) => {
+          const items = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+          items.sort((a, b) => {
+            const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
+            const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
+            return tb - ta;
+          });
+          setNotifications(items);
+        }, err => console.error("Bildirimler alınamadı:", err));
+        const stopReads = userRoot(user.uid).collection("notificationReads").onSnapshot((snap) => {
+          setReadNotificationIds(snap.docs.map(doc => doc.id));
+        }, err => console.error("Bildirim okuma durumları alınamadı:", err));
+        return () => { stopAnnouncements(); stopReads(); };
+      }, [user?.uid]);
+
+      const createNotification = async (title, message) => {
+        if (!isAdmin || !user || !firebaseDb) throw new Error("Bildirim oluşturma yetkiniz yok.");
+        await firebaseDb.collection("announcements").add({
+          title: title.trim(),
+          message: message.trim(),
+          createdBy: user.uid,
+          createdByName: user.displayName || user.email || "Yetkili",
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+      };
+
+      const markNotificationRead = async (id) => {
+        if (!user || !firebaseDb || readNotificationIds.includes(id)) return;
+        await userRoot(user.uid).collection("notificationReads").doc(id).set({
+          readAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+      };
+
+      const unreadNotificationCount = notifications.filter(n => !readNotificationIds.includes(n.id)).length;
 
       const toggleTheme = async () => {
         const next = themeMode === "light" ? "dark" : "light";
@@ -497,6 +541,8 @@
                 onOpenToday={() => setSelectedKey(todayKey())}
                 todayEntry={entries[todayKey()]}
                 onLock={() => firebaseAuth && firebaseAuth.signOut()}
+                unreadNotificationCount={unreadNotificationCount}
+                onOpenNotifications={() => setNotificationsOpen(true)}
               />
             )}
             {tab === "calendar" && (
@@ -534,6 +580,18 @@
               />
             )}
           </div>
+
+          {notificationsOpen && (
+            <NotificationCenter
+              T={T}
+              isAdmin={isAdmin}
+              notifications={notifications}
+              readNotificationIds={readNotificationIds}
+              onClose={() => setNotificationsOpen(false)}
+              onCreate={createNotification}
+              onMarkRead={markNotificationRead}
+            />
+          )}
 
           <TabBar T={T} tab={tab} setTab={handleTabChange} isAdmin={isAdmin} />
 
@@ -938,7 +996,7 @@
     const navBtnStyle = (T) => ({ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 10, width: 34, height: 34, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" });
 
     /* ---------------- Home tab ---------------- */
-    function HomeTab({ T, themeMode, toggleTheme, profile, monthLabel, monthSummary, onEditProfile, onGoCalendar, onGoSummary, onOpenToday, todayEntry, onLock }) {
+    function HomeTab({ T, themeMode, toggleTheme, profile, monthLabel, monthSummary, onEditProfile, onGoCalendar, onGoSummary, onOpenToday, todayEntry, onLock, unreadNotificationCount = 0, onOpenNotifications }) {
       const hasName = profile.firstName || profile.lastName;
       const fullName = hasName ? `${profile.firstName} ${profile.lastName}`.trim() : "İsim eklenmedi";
 
@@ -948,9 +1006,19 @@
             <div>
               <div style={{ fontSize: 11, letterSpacing: 1.2, color: T.dim2, fontWeight: 700, textTransform: "uppercase" }}>Yevmiye Defteri</div>
             </div>
-            <button onClick={toggleTheme} style={{ ...navBtnStyle(T), width: 36, height: 36 }} aria-label="Tema değiştir">
-              {themeMode === "light" ? <Icon name="moon" size={17} color={T.text} /> : <Icon name="sun" size={17} color={T.text} />}
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+              <button onClick={onOpenNotifications} style={{ ...navBtnStyle(T), width: 38, height: 38, position: "relative" }} aria-label="Bildirimler">
+                <Icon name="bell" size={18} color={T.text} />
+                {unreadNotificationCount > 0 && (
+                  <span style={{ position: "absolute", top: -7, right: -7, minWidth: 19, height: 19, padding: "0 5px", borderRadius: 20, background: "#e53945", color: "#fff", border: `2px solid ${T.bg}`, fontSize: 10, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1 }}>
+                    {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
+                  </span>
+                )}
+              </button>
+              <button onClick={toggleTheme} style={{ ...navBtnStyle(T), width: 36, height: 36 }} aria-label="Tema değiştir">
+                {themeMode === "light" ? <Icon name="moon" size={17} color={T.text} /> : <Icon name="sun" size={17} color={T.text} />}
+              </button>
+            </div>
           </div>
 
           <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: "20px 18px", boxShadow: T.shadow, marginBottom: 16 }}>
@@ -999,6 +1067,85 @@
           <button onClick={onGoCalendar} style={{ width: "100%", background: T.accent, color: T.accentText, border: "none", borderRadius: 14, padding: "14px 0", fontSize: 15, fontWeight: 700, cursor: "pointer" }}>
             Takvimi Aç
           </button>
+        </div>
+      );
+    }
+
+    /* ---------------- Notifications ---------------- */
+    function NotificationCenter({ T, isAdmin, notifications, readNotificationIds, onClose, onCreate, onMarkRead }) {
+      const [creating, setCreating] = useState(false);
+      const [title, setTitle] = useState("");
+      const [message, setMessage] = useState("");
+      const [saving, setSaving] = useState(false);
+      const [error, setError] = useState("");
+      const unreadCount = notifications.filter(n => !readNotificationIds.includes(n.id)).length;
+
+      const submit = async () => {
+        if (!title.trim() || !message.trim()) { setError("Başlık ve bildirim metni boş bırakılamaz."); return; }
+        setSaving(true); setError("");
+        try {
+          await onCreate(title, message);
+          setTitle(""); setMessage(""); setCreating(false);
+        } catch (e) {
+          console.error(e);
+          setError("Bildirim oluşturulamadı. Firestore güvenlik kurallarını kontrol edin.");
+        } finally { setSaving(false); }
+      };
+
+      return (
+        <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.68)", display: "flex", alignItems: "flex-end", justifyContent: "center", padding: 12 }}>
+          <div onClick={e => e.stopPropagation()} className="sheet" style={{ width: "100%", maxWidth: 560, maxHeight: "88dvh", overflowY: "auto", background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 22, padding: 18, boxShadow: T.shadow }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 800 }}>Bildirimler</div>
+                <div style={{ color: T.dim, fontSize: 12, marginTop: 3 }}>{unreadCount} okunmamış bildirim</div>
+              </div>
+              <button onClick={onClose} style={navBtnStyle(T)} aria-label="Kapat"><Icon name="x" size={18} color={T.text} /></button>
+            </div>
+
+            {isAdmin && !creating && (
+              <button onClick={() => setCreating(true)} style={{ width: "100%", border: 0, borderRadius: 12, padding: 12, background: T.accent, color: T.accentText, fontWeight: 800, cursor: "pointer", marginBottom: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                <Icon name="plus" size={16} color={T.accentText} /> Yeni bildirim oluştur
+              </button>
+            )}
+
+            {isAdmin && creating && (
+              <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 14, padding: 13, marginBottom: 14 }}>
+                <div style={{ fontWeight: 700, marginBottom: 10 }}>Yeni bildirim</div>
+                <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Bildirim başlığı" maxLength={100} style={{ width: "100%", marginBottom: 9 }} />
+                <textarea value={message} onChange={e => setMessage(e.target.value)} placeholder="Bildirim içeriği..." rows={4} maxLength={2000} style={{ width: "100%", resize: "vertical", background: T.surface3, color: T.text, border: `1px solid ${T.border}`, borderRadius: 10, padding: 11, font: "inherit" }} />
+                {error && <div style={{ color: T.danger, fontSize: 12, marginTop: 8 }}>{error}</div>}
+                <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                  <button disabled={saving} onClick={submit} style={{ flex: 1, border: 0, borderRadius: 10, padding: 11, background: T.accent, color: T.accentText, fontWeight: 700, opacity: saving ? .6 : 1 }}>{saving ? "Kaydediliyor..." : "Yayınla"}</button>
+                  <button onClick={() => { setCreating(false); setError(""); }} style={{ border: `1px solid ${T.border}`, borderRadius: 10, padding: 11, background: "transparent", color: T.text }}>İptal</button>
+                </div>
+              </div>
+            )}
+
+            {notifications.length === 0 ? (
+              <div style={{ textAlign: "center", color: T.dim, padding: "30px 10px" }}>
+                <Icon name="bell" size={28} color={T.dim} />
+                <div style={{ marginTop: 10, fontSize: 13 }}>Henüz bildirim yok.</div>
+              </div>
+            ) : notifications.map(n => {
+              const isRead = readNotificationIds.includes(n.id);
+              const date = n.createdAt?.toDate ? n.createdAt.toDate().toLocaleString("tr-TR") : "Yeni";
+              return (
+                <div key={n.id} style={{ border: `1px solid ${T.border}`, borderRadius: 13, padding: 13, marginBottom: 9, background: isRead ? T.surface : T.surface2 }}>
+                  <div style={{ display: "flex", alignItems: "flex-start", gap: 9 }}>
+                    {!isRead && <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#e53945", flexShrink: 0, marginTop: 6 }} />}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 800, fontSize: 14 }}>{n.title || "Bildirim"}</div>
+                      <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13, lineHeight: 1.5, marginTop: 6 }}>{n.message || ""}</div>
+                      <div style={{ color: T.dim, fontSize: 11, marginTop: 9 }}>{date}{n.createdByName ? ` · ${n.createdByName}` : ""}</div>
+                    </div>
+                    {!isRead && <button onClick={() => onMarkRead(n.id).catch(e => { console.error(e); setError("Okundu bilgisi kaydedilemedi."); })} style={{ border: `1px solid ${T.border}`, borderRadius: 9, padding: "7px 9px", background: "transparent", color: T.accent, fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>Okundu</button>}
+                  </div>
+                </div>
+              );
+            })}
+            {error && !creating && <div style={{ color: T.danger, fontSize: 12, marginTop: 8 }}>{error}</div>}
+          </div>
         </div>
       );
     }
