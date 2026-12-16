@@ -116,7 +116,9 @@
         dailyBreakHours: p.dailyBreakHours ?? settings.dailyBreakHours ?? 1,
         otMultiplier: p.otMultiplier ?? settings.otMultiplier ?? 1.5,
         saturdayMultiplier: p.saturdayMultiplier ?? settings.saturdayMultiplier ?? 1.5,
+        saturdayOvertimeMultiplier: p.saturdayOvertimeMultiplier ?? p.saturdayMultiplier ?? settings.saturdayMultiplier ?? 1.5,
         holidayMultiplier: p.holidayMultiplier ?? settings.holidayMultiplier ?? 2,
+        holidayOvertimeMultiplier: p.holidayOvertimeMultiplier ?? p.holidayMultiplier ?? settings.holidayMultiplier ?? 2,
         transportGo: p.transportGo ?? 0,
         transportReturn: p.transportReturn ?? 0,
       };
@@ -129,37 +131,34 @@
       const hourlyRate = projSettings.dailyWage / standardNet;
       const normalHours = Math.min(netHours, standardNet);
       const otHours = Math.max(0, netHours - standardNet);
-      
-      let isSaturday = false;
+
+      let dayOfWeek = -1;
       if (dateKeyString) {
         const [y, m, d] = dateKeyString.split("-").map(Number);
-        const dayOfWeek = new Date(y, m - 1, d).getDay();
-        isSaturday = (dayOfWeek === 6);
+        dayOfWeek = new Date(y, m - 1, d).getDay();
       }
+      const isSaturday = dayOfWeek === 6;
+      const isSunday = dayOfWeek === 0;
+      const isHoliday = !!holiday || isSunday;
+      const saturdayOtMult = projSettings.saturdayOvertimeMultiplier ?? projSettings.saturdayMultiplier;
+      const holidayOtMult = projSettings.holidayOvertimeMultiplier ?? projSettings.holidayMultiplier;
 
-      let basePay = 0;
-      if (isSaturday && !holiday) {
-        const satMult = projSettings.saturdayMultiplier;
-        basePay = netHours * hourlyRate * satMult;
+      let wagePay;
+      if (isHoliday) {
+        wagePay = normalHours * hourlyRate * projSettings.holidayMultiplier
+          + otHours * hourlyRate * holidayOtMult;
+      } else if (isSaturday) {
+        wagePay = normalHours * hourlyRate * projSettings.saturdayMultiplier
+          + otHours * hourlyRate * saturdayOtMult;
       } else {
-        basePay = normalHours * hourlyRate + otHours * hourlyRate * projSettings.otMultiplier;
-      }
-
-      let wagePay = basePay;
-      if (holiday) {
-        if (isSaturday) {
-          const effectiveMult = Math.max(projSettings.holidayMultiplier, projSettings.saturdayMultiplier);
-          wagePay = netHours * hourlyRate * effectiveMult;
-        } else {
-          wagePay = basePay * projSettings.holidayMultiplier;
-        }
+        wagePay = normalHours * hourlyRate + otHours * hourlyRate * projSettings.otMultiplier;
       }
 
       const finalPay = wagePay + (rawHours > 0 ? transportPay : 0);
-      return { hourlyRate, standardNet, netHours, normalHours, otHours, basePay: wagePay, finalPay, transportPay, isSaturday };
+      return { hourlyRate, standardNet, netHours, normalHours, otHours, basePay: wagePay, finalPay, transportPay, isSaturday, isSunday, isHoliday };
     }
 
-    const fmtMoney = (n) => (isFinite(n) ? n : 0).toLocaleString("tr-TR", { maximumFractionDigits: 0 }) + " ₺";
+        const fmtMoney = (n) => (isFinite(n) ? n : 0).toLocaleString("tr-TR", { maximumFractionDigits: 0 }) + " ₺";
     const fmtHours = (n) => (isFinite(n) ? n : 0).toLocaleString("tr-TR", { maximumFractionDigits: 1 }) + " sa";
     const initialsOf = (f, l) => `${(f || "").trim()[0] || ""}${(l || "").trim()[0] || ""}`.toUpperCase() || "?";
 
@@ -170,7 +169,9 @@
       dailyBreakHours: 1,
       otMultiplier: 1.5,
       saturdayMultiplier: 1.5,
+      saturdayOvertimeMultiplier: 1.5,
       holidayMultiplier: 2,
+      holidayOvertimeMultiplier: 2,
       transportGo: 0,
       transportReturn: 0
     };
@@ -636,6 +637,9 @@
       const [loadingUser, setLoadingUser] = useState(false);
       const [search, setSearch] = useState("");
       const [error, setError] = useState("");
+      const [editKey, setEditKey] = useState(null);
+      const [editDraft, setEditDraft] = useState(null);
+      const [savingEdit, setSavingEdit] = useState(false);
 
       const refreshUsers = async () => {
         setLoadingUsers(true);
@@ -669,6 +673,37 @@
         }
       };
 
+      const beginEdit = (key, entry) => {
+        setEditKey(key);
+        setEditDraft({
+          worked: entry.worked ?? true,
+          project: entry.project || selectedData?.settings?.activeProject || "Genel Proje",
+          ranges: Array.isArray(entry.ranges) && entry.ranges.length ? entry.ranges.map(r => ({ ...r })) : [{ start: "08:00", end: "17:00" }],
+          holiday: !!entry.holiday,
+          includeTransportGo: !!entry.includeTransportGo,
+          transportGoVal: Number(entry.transportGoVal || 0),
+          includeTransportReturn: !!entry.includeTransportReturn,
+          transportReturnVal: Number(entry.transportReturnVal || 0),
+          note: entry.note || "",
+          photos: Array.isArray(entry.photos) ? entry.photos : []
+        });
+      };
+
+      const saveAdminEdit = async () => {
+        if (!selectedUid || !editKey || !editDraft) return;
+        setSavingEdit(true);
+        setError("");
+        try {
+          const clean = { ...editDraft, ranges: editDraft.ranges.filter(r => r.start && r.end) };
+          await userRoot(selectedUid).collection("entries").doc(editKey).set(clean, { merge: true });
+          setSelectedData(prev => ({ ...prev, entries: { ...prev.entries, [editKey]: clean } }));
+          setEditKey(null); setEditDraft(null);
+        } catch (err) {
+          console.error(err);
+          setError("Kayıt kaydedilemedi. Firestore güvenlik kurallarını kontrol edin.");
+        } finally { setSavingEdit(false); }
+      };
+
       const filtered = users.filter(u => {
         const q = search.trim().toLowerCase();
         if (!q) return true;
@@ -677,6 +712,21 @@
 
       const entries = selectedData?.entries || {};
       const workedEntries = Object.entries(entries).filter(([, v]) => v?.worked).sort(([a], [b]) => b.localeCompare(a));
+      const monthlyTotals = {};
+      workedEntries.forEach(([k, v]) => {
+        const month = k.slice(0, 7);
+        const proj = v.project || selectedData?.settings?.activeProject || "Genel Proje";
+        const ps = getProjectSettings(proj, selectedData?.settings || DEFAULT_SETTINGS);
+        let transport = 0;
+        if (v.includeTransportGo) transport += Number(v.transportGoVal ?? ps.transportGo ?? 0);
+        if (v.includeTransportReturn) transport += Number(v.transportReturnVal ?? ps.transportReturn ?? 0);
+        const calc = payOf(totalHoursOf(v.ranges), v.holiday, ps, transport, k);
+        if (!monthlyTotals[month]) monthlyTotals[month] = { pay: 0, days: 0, hours: 0, ot: 0 };
+        monthlyTotals[month].pay += calc.finalPay;
+        monthlyTotals[month].days += 1;
+        monthlyTotals[month].hours += calc.netHours;
+        monthlyTotals[month].ot += calc.otHours;
+      });
       const totalPay = workedEntries.reduce((sum, [k, v]) => {
         const proj = v.project || selectedData?.settings?.activeProject || "Genel Proje";
         const ps = getProjectSettings(proj, selectedData?.settings || DEFAULT_SETTINGS);
@@ -751,7 +801,20 @@
                     <div style={{ background: T.surface2, borderRadius: 11, padding: 10 }}><div style={{ fontSize: 10.5, color: T.dim }}>Aylık fotoğraf</div><div className="mono" style={{ fontWeight: 700, marginTop: 4 }}>{Object.values(selectedData.monthPhotos).reduce((n, a) => n + a.length, 0)}</div></div>
                   </div>
 
-                  <div style={{ fontSize: 11, color: T.dim2, fontWeight: 700, letterSpacing: 1, marginBottom: 7 }}>YEVMİYE KAYITLARI</div>
+                  <div style={{ fontSize: 11, color: T.dim2, fontWeight: 700, letterSpacing: 1, margin: "16px 0 8px" }}>AYLIK KAZANÇ RAPORU</div>
+                  {Object.keys(monthlyTotals).length === 0 ? <div style={{ color: T.dim, fontSize: 13, padding: "8px 0" }}>Aylık rapor için kayıt bulunmuyor.</div> : (
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 7, marginBottom: 16 }}>
+                      {Object.entries(monthlyTotals).sort(([a], [b]) => b.localeCompare(a)).map(([month, m]) => (
+                        <div key={month} style={{ background: T.surface2, borderRadius: 11, padding: 10 }}>
+                          <div style={{ fontSize: 12, fontWeight: 700 }}>{MONTHS[Number(month.slice(5,7))-1]} {month.slice(0,4)}</div>
+                          <div className="mono" style={{ color: T.accent, fontWeight: 800, fontSize: 16, marginTop: 5 }}>{fmtMoney(m.pay)}</div>
+                          <div style={{ color: T.dim, fontSize: 10.5, marginTop: 3 }}>{m.days} gün · {fmtHours(m.hours)} · {fmtHours(m.ot)} fazla mesai</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div style={{ fontSize: 11, color: T.dim2, fontWeight: 700, letterSpacing: 1, marginBottom: 7 }}>YEVMİYE KAYITLARI VE GÜNLÜK NOTLAR</div>
                   {workedEntries.length === 0 ? <div style={{ color: T.dim, fontSize: 13, padding: "12px 0" }}>Henüz çalışma kaydı yok.</div> : (
                     <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 360, overflowY: "auto" }}>
                       {workedEntries.map(([k, v]) => {
@@ -761,8 +824,45 @@
                         if (v.includeTransportGo) transport += Number(v.transportGoVal ?? ps.transportGo ?? 0);
                         if (v.includeTransportReturn) transport += Number(v.transportReturnVal ?? ps.transportReturn ?? 0);
                         const calc = payOf(totalHoursOf(v.ranges), v.holiday, ps, transport, k);
-                        return <div key={k} style={{ background: T.surface2, borderRadius: 11, padding: "9px 11px", display: "flex", justifyContent: "space-between", gap: 10 }}><div><div style={{ fontSize: 13, fontWeight: 700 }}>{k}</div><div style={{ color: T.dim, fontSize: 11.5 }}>{proj} · {fmtHours(calc.netHours)}{v.note ? " · Not var" : ""}</div></div><div className="mono" style={{ color: T.accent, fontWeight: 700, fontSize: 13 }}>{fmtMoney(calc.finalPay)}</div></div>;
+                        return <div key={k} style={{ background: T.surface2, borderRadius: 11, padding: "10px 11px", display: "flex", flexDirection: "column", gap: 7 }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                            <div><div style={{ fontSize: 13, fontWeight: 700 }}>{k}</div><div style={{ color: T.dim, fontSize: 11.5 }}>{proj} · {fmtHours(calc.netHours)}{calc.otHours ? ` · ${fmtHours(calc.otHours)} fazla mesai` : ""}</div></div>
+                            <div style={{ textAlign: "right" }}><div className="mono" style={{ color: T.accent, fontWeight: 700, fontSize: 13 }}>{fmtMoney(calc.finalPay)}</div><button onClick={() => beginEdit(k, v)} style={{ marginTop: 5, border: `1px solid ${T.border}`, background: T.surface, color: T.text, borderRadius: 8, padding: "5px 9px", fontSize: 11, cursor: "pointer" }}>Düzenle</button></div>
+                          </div>
+                          {v.note && <div style={{ whiteSpace: "pre-wrap", borderTop: `1px solid ${T.border}`, paddingTop: 7, color: T.dim, fontSize: 12 }}><b style={{ color: T.text }}>Günlük not:</b> {v.note}</div>}
+                          {(!v.note || !v.note.trim()) && <div style={{ color: T.dim2, fontSize: 11 }}>Bu gün için not girilmemiş.</div>}
+                        </div>;
                       })}
+                    </div>
+                  )}
+
+                  {editKey && editDraft && (
+                    <div style={{ marginTop: 14, border: `1px solid ${T.accent}`, borderRadius: 13, padding: 12 }}>
+                      <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>{editKey} kaydını düzenle</div>
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 9 }}><input type="checkbox" checked={editDraft.worked} onChange={e => setEditDraft(d => ({ ...d, worked: e.target.checked }))}/> Çalışıldı olarak işaretle</label>
+                      <div style={{ fontSize: 12, color: T.dim, marginBottom: 5 }}>Proje</div>
+                      <select value={editDraft.project} onChange={e => setEditDraft(d => ({ ...d, project: e.target.value }))} style={{ width: "100%", marginBottom: 10 }}>
+                        {(selectedData.settings.projects || ["Genel Proje"]).map(name => <option key={name} value={name}>{name}</option>)}
+                      </select>
+                      <div style={{ fontSize: 12, color: T.dim, marginBottom: 5 }}>Çalışma saatleri</div>
+                      {editDraft.ranges.map((r, i) => <div key={i} style={{ display: "flex", gap: 7, alignItems: "center", marginBottom: 6 }}>
+                        <input type="time" value={r.start} onChange={e => setEditDraft(d => ({ ...d, ranges: d.ranges.map((x,j) => j===i ? {...x,start:e.target.value} : x) }))} style={{ minWidth: 0, flex: 1 }}/>
+                        <span>−</span>
+                        <input type="time" value={r.end} onChange={e => setEditDraft(d => ({ ...d, ranges: d.ranges.map((x,j) => j===i ? {...x,end:e.target.value} : x) }))} style={{ minWidth: 0, flex: 1 }}/>
+                        <button onClick={() => setEditDraft(d => ({ ...d, ranges: d.ranges.filter((_,j) => j!==i) }))} style={{ border: 0, background: "transparent", color: T.danger, padding: 4 }}>×</button>
+                      </div>)}
+                      <button onClick={() => setEditDraft(d => ({ ...d, ranges: [...d.ranges, { start: "17:00", end: "20:00" }] }))} style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 9px", color: T.text, fontSize: 11, marginBottom: 10 }}>+ Saat aralığı ekle</button>
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 8 }}><input type="checkbox" checked={editDraft.holiday} onChange={e => setEditDraft(d => ({ ...d, holiday: e.target.checked }))}/> Resmi tatil / hafta tatili</label>
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 8 }}><input type="checkbox" checked={editDraft.includeTransportGo} onChange={e => setEditDraft(d => ({ ...d, includeTransportGo: e.target.checked }))}/> Gidiş yol ücreti</label>
+                      {editDraft.includeTransportGo && <input type="number" value={editDraft.transportGoVal} onChange={e => setEditDraft(d => ({ ...d, transportGoVal: Number(e.target.value) }))} placeholder="Gidiş ücreti" style={{ width: "100%", marginBottom: 8 }} />}
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 8 }}><input type="checkbox" checked={editDraft.includeTransportReturn} onChange={e => setEditDraft(d => ({ ...d, includeTransportReturn: e.target.checked }))}/> Dönüş yol ücreti</label>
+                      {editDraft.includeTransportReturn && <input type="number" value={editDraft.transportReturnVal} onChange={e => setEditDraft(d => ({ ...d, transportReturnVal: Number(e.target.value) }))} placeholder="Dönüş ücreti" style={{ width: "100%", marginBottom: 8 }} />}
+                      <div style={{ fontSize: 12, color: T.dim, margin: "4px 0" }}>Günlük not</div>
+                      <textarea value={editDraft.note} onChange={e => setEditDraft(d => ({ ...d, note: e.target.value }))} rows={3} style={{ width: "100%", resize: "vertical", marginBottom: 10 }}/>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button disabled={savingEdit} onClick={saveAdminEdit} style={{ flex: 1, background: T.accent, color: T.accentText, border: 0, borderRadius: 9, padding: 10, fontWeight: 700 }}>{savingEdit ? "Kaydediliyor…" : "Değişiklikleri kaydet"}</button>
+                        <button onClick={() => { setEditKey(null); setEditDraft(null); }} style={{ background: T.surface2, color: T.text, border: `1px solid ${T.border}`, borderRadius: 9, padding: "10px 12px" }}>İptal</button>
+                      </div>
                     </div>
                   )}
                 </>
@@ -928,7 +1028,7 @@
                   const raw = totalHoursOf(entry.ranges);
                   const p = payOf(raw, entry.holiday, pSet, 0, k);
                   netH = p.netHours;
-                  dot = entry.holiday ? T.holiday : (p.otHours > 0 || p.isSaturday) ? T.ot : T.normal;
+                  dot = p.isHoliday ? T.holiday : (p.otHours > 0 || p.isSaturday) ? T.ot : T.normal;
                 }
                 const hasNote = entry?.worked && ((entry.note && entry.note.trim()) || (entry.photos && entry.photos.length > 0));
                 return (
@@ -1324,12 +1424,20 @@
               <input type="number" step="0.1" value={pSettings.otMultiplier} onChange={(e) => commitProjectSetting({ otMultiplier: Number(e.target.value) })} style={{ width: "100%" }} />
             </Field>
 
-            <Field T={T} label="Cumartesi mesai çarpanı" hint="Cumartesi günü yapılan mesai saatlerine uygulanır (örn. 1.5)">
+            <Field T={T} label="Cumartesi mesai çarpanı" hint="Cumartesi normal çalışma saatlerine uygulanır (örn. 1.5)">
               <input type="number" step="0.1" value={pSettings.saturdayMultiplier} onChange={(e) => commitProjectSetting({ saturdayMultiplier: Number(e.target.value) })} style={{ width: "100%" }} />
             </Field>
 
-            <Field T={T} label="Resmi tatil / hafta tatili çarpanı" hint="Tatil günleri tüm mesaiye uygulanır (örn. 2)">
+            <Field T={T} label="Cumartesi fazla mesai çarpanı" hint="Cumartesi standart çalışma süresini aşan ek saatlere uygulanır (örn. 2)">
+              <input type="number" step="0.1" value={pSettings.saturdayOvertimeMultiplier} onChange={(e) => commitProjectSetting({ saturdayOvertimeMultiplier: Number(e.target.value) })} style={{ width: "100%" }} />
+            </Field>
+
+            <Field T={T} label="Resmi tatil / hafta tatili çarpanı" hint="Pazar ve işaretlenen resmi tatil günlerinin normal çalışma saatlerine uygulanır (örn. 2)">
               <input type="number" step="0.1" value={pSettings.holidayMultiplier} onChange={(e) => commitProjectSetting({ holidayMultiplier: Number(e.target.value) })} style={{ width: "100%" }} />
+            </Field>
+
+            <Field T={T} label="Resmi tatil / hafta tatili fazla mesai çarpanı" hint="Pazar ve işaretlenen resmi tatil günlerinde standart süreyi aşan ek saatlere uygulanır (örn. 3)">
+              <input type="number" step="0.1" value={pSettings.holidayOvertimeMultiplier} onChange={(e) => commitProjectSetting({ holidayOvertimeMultiplier: Number(e.target.value) })} style={{ width: "100%" }} />
             </Field>
 
             <hr style={{ borderColor: T.border, margin: "16px 0", opacity: 0.5 }} />
@@ -1628,13 +1736,31 @@
                   <span>Net Saat ({pSet.dailyBreakHours}s Mola):</span>
                   <span className="mono" style={{ color: T.text, fontWeight: 600 }}>{fmtHours(p.netHours)}</span>
                 </div>
-                {p.isSaturday && !holiday && (
+                {p.isSaturday && !p.isHoliday && (
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.ot, marginBottom: 4 }}>
-                    <span>Cumartesi Çarpanı ({pSet.saturdayMultiplier}x):</span>
-                    <span className="mono" style={{ fontWeight: 600 }}>Uygulandı</span>
+                    <span>Cumartesi mesai çarpanı ({pSet.saturdayMultiplier}x):</span>
+                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.normalHours)}</span>
                   </div>
                 )}
-                {!p.isSaturday && p.otHours > 0 && (
+                {p.isSaturday && !p.isHoliday && p.otHours > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.ot, marginBottom: 4 }}>
+                    <span>Cumartesi fazla mesai ({pSet.saturdayOvertimeMultiplier}x):</span>
+                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.otHours)}</span>
+                  </div>
+                )}
+                {p.isHoliday && (
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.holiday, marginBottom: 4 }}>
+                    <span>Resmi tatil / hafta tatili ({pSet.holidayMultiplier}x):</span>
+                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.normalHours)}</span>
+                  </div>
+                )}
+                {p.isHoliday && p.otHours > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.holiday, marginBottom: 4 }}>
+                    <span>Tatil günü fazla mesai ({pSet.holidayOvertimeMultiplier}x):</span>
+                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.otHours)}</span>
+                  </div>
+                )}
+                {!p.isSaturday && !p.isHoliday && p.otHours > 0 && (
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.ot, marginBottom: 4 }}>
                     <span>Fazla Mesai ({pSet.otMultiplier}x):</span>
                     <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.otHours)}</span>
