@@ -17,7 +17,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-storage-compat.js"></script>
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body, #root { width: 100%; height: 100dvh; min-height: 100svh; margin: 0; padding: 0; overflow: hidden; }
@@ -46,13 +45,17 @@
       appId: "1:785020312616:web:27923056f4970df1c4291d"
     };
 
-    const FIREBASE_READY = Object.values(FIREBASE_CONFIG).every(v => v && !String(v).startsWith("BURAYA_"));
-    let firebaseApp = null, firebaseAuth = null, firebaseDb = null, firebaseStorage = null;
+    const FIREBASE_READY = Boolean(
+      FIREBASE_CONFIG.apiKey &&
+      FIREBASE_CONFIG.authDomain &&
+      FIREBASE_CONFIG.projectId &&
+      FIREBASE_CONFIG.appId
+    );
+    let firebaseApp = null, firebaseAuth = null, firebaseDb = null;
     if (FIREBASE_READY) {
       firebaseApp = firebase.initializeApp(FIREBASE_CONFIG);
       firebaseAuth = firebase.auth();
       firebaseDb = firebase.firestore();
-      firebaseStorage = firebase.storage();
     }
 
     const Icon = ({ name, size = 20, color = "currentColor", strokeWidth = 2, style = {} }) => {
@@ -100,6 +103,42 @@
       const [y, m, d] = String(iso).split("-");
       if (!y || !m || !d) return iso;
       return `${d}.${m}.${y}`;
+    }
+
+    // Ücretsiz planda Firebase Storage olmadan Firestore 1 MB doküman sınırına uymak için görseli sıkıştırır
+    function compressImageFile(file, maxSide = 760, quality = 0.7) {
+      return new Promise((resolve, reject) => {
+        if (file.size > 8 * 1024 * 1024) {
+          reject(new Error("Lütfen 8MB'dan küçük bir fotoğraf seçiniz."));
+          return;
+        }
+        const reader = new FileReader();
+        reader.onerror = reject;
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = reject;
+          img.onload = () => {
+            let { width, height } = img;
+            if (width > maxSide || height > maxSide) {
+              if (width >= height) {
+                height = Math.round((height * maxSide) / width);
+                width = maxSide;
+              } else {
+                width = Math.round((width * maxSide) / height);
+                height = maxSide;
+              }
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL("image/jpeg", quality));
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
     }
 
     function rangeHours(start, end) {
@@ -224,58 +263,14 @@
       const snap = await ref.get();
       const data = {
         email: user.email || "",
-        displayName: user.displayName || "",
-        photoURL: user.photoURL || "",
         lastLoginAt: firebase.firestore.FieldValue.serverTimestamp()
       };
-      if (!snap.exists) data.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+      if (!snap.exists) {
+        data.displayName = user.displayName || "";
+        data.photoURL = user.photoURL || "";
+        data.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+      }
       await ref.set(data, { merge: true });
-    }
-
-    async function loadAllUsersForAdmin() {
-      if (!firebaseDb) return [];
-      const snap = await firebaseDb.collection("users").get();
-      return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-    }
-
-    async function loadUserDataForAdmin(uid) {
-      const root = userRoot(uid);
-      const [metaSnap, entriesSnap, photosSnap] = await Promise.all([
-        root.collection("meta").doc("app").get(),
-        root.collection("entries").get(),
-        root.collection("monthPhotos").get()
-      ]);
-      const meta = metaSnap.exists ? metaSnap.data() : {};
-      const entries = {};
-      entriesSnap.forEach(doc => { entries[doc.id] = doc.data(); });
-      const monthPhotos = {};
-      photosSnap.forEach(doc => { monthPhotos[doc.id] = Array.isArray(doc.data().photos) ? doc.data().photos : []; });
-      return {
-        meta,
-        entries,
-        monthPhotos,
-        profile: { ...DEFAULT_PROFILE, ...(meta.profile || {}) },
-        settings: { ...DEFAULT_SETTINGS, ...(meta.settings || {}), projectSettings: { ...DEFAULT_SETTINGS.projectSettings, ...((meta.settings || {}).projectSettings || {}) } }
-      };
-    }
-
-    async function loadCloudData(user) {
-      if (!firebaseDb || !user) return { settings: DEFAULT_SETTINGS, entries: {}, monthPhotos: {}, profile: DEFAULT_PROFILE, theme: "dark" };
-      const root = userRoot(user.uid);
-      const metaSnap = await root.collection("meta").doc("app").get();
-      const meta = metaSnap.exists ? metaSnap.data() : {};
-      const entriesSnap = await root.collection("entries").get();
-      const entries = {};
-      entriesSnap.forEach(doc => { entries[doc.id] = doc.data(); });
-      const photosSnap = await root.collection("monthPhotos").get();
-      const monthPhotos = {};
-      photosSnap.forEach(doc => { monthPhotos[doc.id] = Array.isArray(doc.data().photos) ? doc.data().photos : []; });
-      return {
-        settings: { ...DEFAULT_SETTINGS, ...(meta.settings || {}), projectSettings: { ...DEFAULT_SETTINGS.projectSettings, ...((meta.settings || {}).projectSettings || {}) } },
-        entries, monthPhotos,
-        profile: { ...DEFAULT_PROFILE, ...(meta.profile || {}) },
-        theme: meta.theme || "dark"
-      };
     }
 
     async function saveMeta(user, patch) {
@@ -288,18 +283,6 @@
       const ref = userRoot(user.uid).collection("entries").doc(key);
       if (!entry || !entry.worked) return ref.delete();
       return ref.set(entry, { merge: true });
-    }
-
-    async function uploadDataUrl(user, dataUrl, path) {
-      if (!firebaseStorage || !user || !dataUrl || !String(dataUrl).startsWith("data:")) return dataUrl;
-      const ref = firebaseStorage.ref().child(`users/${user.uid}/${path}`);
-      await ref.putString(dataUrl, "data_url");
-      return await ref.getDownloadURL();
-    }
-
-    async function deleteStoragePath(path) {
-      if (!firebaseStorage || !path) return;
-      try { await firebaseStorage.ref(path).delete(); } catch (e) {}
     }
 
     async function saveMonthPhotosCloud(user, monthKeyValue, photos) {
@@ -324,38 +307,133 @@
       const [notifications, setNotifications] = useState([]);
       const [readNotificationIds, setReadNotificationIds] = useState([]);
       const [notificationsOpen, setNotificationsOpen] = useState(false);
+      const [liveToast, setLiveToast] = useState("");
 
       const [isDirty, setIsDirty] = useState(false);
       const [pendingTab, setPendingTab] = useState(null);
       const [showGuardModal, setShowGuardModal] = useState(false);
       const settingsRef = useRef(null);
+      const initialLoadRef = useRef(true);
 
       const T = themeMode === "light" ? LIGHT : DARK;
 
+      // 1. Oturum durumu takibi
       useEffect(() => {
         if (!FIREBASE_READY) { setLoading(false); return; }
         const unsubscribe = firebaseAuth.onAuthStateChanged(async (nextUser) => {
           setUser(nextUser);
           setIsAuthenticated(!!nextUser);
           if (!nextUser) {
-            setEntries({}); setMonthPhotos({}); setSettings(DEFAULT_SETTINGS); setProfile(DEFAULT_PROFILE);
-            setThemeMode("dark"); setIsAdmin(false); setLoading(false); return;
+            setEntries({});
+            setMonthPhotos({});
+            setSettings(DEFAULT_SETTINGS);
+            setProfile(DEFAULT_PROFILE);
+            setThemeMode("dark");
+            setIsAdmin(false);
+            setLoading(false);
+            initialLoadRef.current = true;
+            return;
           }
           try {
             await ensureUserRecord(nextUser);
             const adminStatus = await isAdminUser(nextUser);
             setIsAdmin(adminStatus);
-            const d = await loadCloudData(nextUser);
-            setSettings(d.settings); setEntries(d.entries); setMonthPhotos(d.monthPhotos || {});
-            setProfile(d.profile); setThemeMode(d.theme);
           } catch (err) {
             console.error(err);
-            alert("Bulut verileri yüklenemedi. Firebase ayarlarınızı ve güvenlik kurallarını kontrol edin.");
-          } finally { setLoading(false); }
+          }
         });
         return unsubscribe;
       }, []);
 
+      // 2. GERÇEK ZAMANLI VERİ DİNLEYİCİLERİ (onSnapshot)
+      // Admin veya kullanıcı bir değişiklik yaptığında sayfa yenilemeden anında ekrana düşer.
+      useEffect(() => {
+        if (!user || !firebaseDb) return;
+        initialLoadRef.current = true;
+        let metaLoaded = false;
+        let entriesLoaded = false;
+        let photosLoaded = false;
+
+        const finishInitial = () => {
+          if (metaLoaded && entriesLoaded && photosLoaded) {
+            setLoading(false);
+            setTimeout(() => { initialLoadRef.current = false; }, 400);
+          }
+        };
+
+        const showRemoteUpdateNotice = () => {
+          if (!initialLoadRef.current) {
+            setLiveToast("Veriler güncellendi");
+          }
+        };
+
+        const root = userRoot(user.uid);
+
+        const stopMeta = root.collection("meta").doc("app").onSnapshot((snap) => {
+          const meta = snap.exists ? snap.data() : {};
+          setSettings({
+            ...DEFAULT_SETTINGS,
+            ...(meta.settings || {}),
+            projectSettings: {
+              ...DEFAULT_SETTINGS.projectSettings,
+              ...((meta.settings || {}).projectSettings || {})
+            }
+          });
+          setProfile({ ...DEFAULT_PROFILE, ...(meta.profile || {}) });
+          if (meta.theme) setThemeMode(meta.theme);
+          if (metaLoaded && !snap.metadata.hasPendingWrites) showRemoteUpdateNotice();
+          metaLoaded = true;
+          finishInitial();
+        }, (err) => {
+          console.error("Meta dinleme hatası:", err);
+          metaLoaded = true;
+          finishInitial();
+        });
+
+        const stopEntries = root.collection("entries").onSnapshot((snap) => {
+          const nextEntries = {};
+          snap.forEach((doc) => {
+            nextEntries[doc.id] = doc.data();
+          });
+          setEntries(nextEntries);
+          if (entriesLoaded && !snap.metadata.hasPendingWrites) showRemoteUpdateNotice();
+          entriesLoaded = true;
+          finishInitial();
+        }, (err) => {
+          console.error("Entries dinleme hatası:", err);
+          entriesLoaded = true;
+          finishInitial();
+        });
+
+        const stopPhotos = root.collection("monthPhotos").onSnapshot((snap) => {
+          const nextPhotos = {};
+          snap.forEach((doc) => {
+            nextPhotos[doc.id] = Array.isArray(doc.data().photos) ? doc.data().photos : [];
+          });
+          setMonthPhotos(nextPhotos);
+          if (photosLoaded && !snap.metadata.hasPendingWrites) showRemoteUpdateNotice();
+          photosLoaded = true;
+          finishInitial();
+        }, (err) => {
+          console.error("Fotoğraf dinleme hatası:", err);
+          photosLoaded = true;
+          finishInitial();
+        });
+
+        return () => {
+          stopMeta();
+          stopEntries();
+          stopPhotos();
+        };
+      }, [user?.uid]);
+
+      useEffect(() => {
+        if (!liveToast) return;
+        const timer = setTimeout(() => setLiveToast(""), 2400);
+        return () => clearTimeout(timer);
+      }, [liveToast]);
+
+      // 3. Duyuru ve Bildirim Dinleyicisi
       useEffect(() => {
         if (!user || !firebaseDb) {
           setNotifications([]);
@@ -435,30 +513,32 @@
 
       const handleAddMonthPhotos = async (mKey, newPhotos) => {
         try {
-          const uploaded = await Promise.all(newPhotos.map((photo, i) => uploadDataUrl(user, photo, `monthPhotos/${mKey}/${Date.now()}_${i}.jpg`)));
-          const next = { ...monthPhotos, [mKey]: [...(monthPhotos[mKey] || []), ...uploaded] };
-          setMonthPhotos(next);
-          await saveMonthPhotosCloud(user, mKey, next[mKey]);
-        } catch (err) { console.error(err); alert("Fotoğraflar Google hesabına yüklenemedi."); }
+          const updated = [...(monthPhotos[mKey] || []), ...newPhotos];
+          const approxBytes = JSON.stringify(updated).length;
+          if (approxBytes > 900 * 1024) {
+            alert("Bu ay için fotoğraf toplam boyutu Firestore sınırına yaklaştı. Lütfen önce eski bir fotoğrafı silin.");
+            return;
+          }
+          setMonthPhotos(prev => ({ ...prev, [mKey]: updated }));
+          await saveMonthPhotosCloud(user, mKey, updated);
+        } catch (err) {
+          console.error(err);
+          alert("Fotoğraflar kaydedilemedi.");
+        }
       };
 
       const handleRemoveMonthPhoto = async (mKey, index) => {
         const existing = monthPhotos[mKey] || [];
-        const removed = existing[index];
         const updated = existing.filter((_, i) => i !== index);
         const next = { ...monthPhotos };
         if (updated.length > 0) next[mKey] = updated; else delete next[mKey];
         setMonthPhotos(next);
         await saveMonthPhotosCloud(user, mKey, updated);
-        if (removed && removed.storagePath) await deleteStoragePath(removed.storagePath);
       };
 
       const handleSaveProfile = async (nextProfile) => {
-        let prepared = { ...nextProfile };
         try {
-          if (prepared.photoURL && String(prepared.photoURL).startsWith("data:")) {
-            prepared.photoURL = await uploadDataUrl(user, prepared.photoURL, `profile/avatar_${Date.now()}.jpg`);
-          }
+          const prepared = { ...nextProfile };
           setProfile(prepared);
           await saveMeta(user, { profile: prepared });
           const fullName = `${prepared.firstName || ""} ${prepared.lastName || ""}`.trim();
@@ -527,22 +607,20 @@
         try {
           for (const [key, entry] of Object.entries(next)) {
             if (JSON.stringify(previous[key]) === JSON.stringify(entry)) continue;
-            const prepared = { ...entry };
-            if (Array.isArray(prepared.photos)) {
-              prepared.photos = await Promise.all(prepared.photos.map(async (photo, i) => {
-                if (typeof photo === "string" && photo.startsWith("data:")) {
-                  return await uploadDataUrl(user, photo, `entries/${key}/${Date.now()}_${i}.jpg`);
-                }
-                return photo;
-              }));
+            if (JSON.stringify(entry).length > 900 * 1024) {
+              alert("Bu güne eklenen fotoğraf boyutu Firestore sınırını aşıyor. Daha az fotoğraf seçin.");
+              setEntries(previous);
+              return;
             }
-            await saveEntryCloud(user, key, prepared);
-            if (next[key] !== prepared) setEntries(prev => ({ ...prev, [key]: prepared }));
+            await saveEntryCloud(user, key, entry);
           }
           for (const key of Object.keys(previous)) {
             if (!(key in next)) await saveEntryCloud(user, key, null);
           }
-        } catch (err) { console.error(err); alert("Kayıt Google hesabına kaydedilemedi."); }
+        } catch (err) {
+          console.error(err);
+          alert("Kayıt Google hesabına kaydedilemedi.");
+        }
       };
 
       if (loading) {
@@ -663,6 +741,14 @@
             }
           `}</style>
 
+          {/* Canlı senkronizasyon bildirimi */}
+          {liveToast && (
+            <div className="no-print" style={{ position: "fixed", top: 14, right: 16, zIndex: 1100, background: T.surface, color: T.text, border: `1px solid ${T.accent}`, borderRadius: 999, padding: "7px 14px", fontSize: 12.5, fontWeight: 600, boxShadow: T.shadow, display: "flex", alignItems: "center", gap: 7 }}>
+              <span style={{ width: 8, height: 8, borderRadius: "50%", background: T.normal }} />
+              <span>{liveToast}</span>
+            </div>
+          )}
+
           {/* Masaüstü Sol Kenar Menüsü */}
           <DesktopSidebar
             T={T}
@@ -781,7 +867,6 @@
             <ProfileSheet
               T={T}
               profile={profile}
-              user={user}
               onClose={() => setProfileOpen(false)}
               onSave={handleSaveProfile}
             />
@@ -909,38 +994,96 @@
       const [editDraft, setEditDraft] = useState(null);
       const [savingEdit, setSavingEdit] = useState(false);
 
-      const refreshUsers = async () => {
+      // Kullanıcı listesini canlı dinle
+      useEffect(() => {
+        if (!firebaseDb) return;
         setLoadingUsers(true);
-        setError("");
-        try {
-          const list = await loadAllUsersForAdmin();
+        const stopUsers = firebaseDb.collection("users").onSnapshot((snap) => {
+          const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
           list.sort((a, b) => String(a.displayName || a.email || "").localeCompare(String(b.displayName || b.email || ""), "tr"));
           setUsers(list);
-        } catch (err) {
+          setLoadingUsers(false);
+        }, (err) => {
           console.error(err);
           setError("Kullanıcılar yüklenemedi. Firestore admin kurallarını kontrol edin.");
-        } finally {
           setLoadingUsers(false);
+        });
+        return stopUsers;
+      }, []);
+
+      // Seçili kullanıcının verilerini canlı dinle
+      useEffect(() => {
+        if (!selectedUid || !firebaseDb) {
+          setSelectedData(null);
+          return;
         }
-      };
+        setLoadingUser(true);
+        setError("");
+        const root = userRoot(selectedUid);
+        let metaObj = {};
+        let entriesObj = {};
+        let photosObj = {};
+        let readyCount = 0;
 
-      useEffect(() => { refreshUsers(); }, []);
+        const syncState = () => {
+          readyCount += 1;
+          if (readyCount >= 3) setLoadingUser(false);
+          setSelectedData({
+            meta: metaObj,
+            entries: { ...entriesObj },
+            monthPhotos: { ...photosObj },
+            profile: { ...DEFAULT_PROFILE, ...(metaObj.profile || {}) },
+            settings: {
+              ...DEFAULT_SETTINGS,
+              ...(metaObj.settings || {}),
+              projectSettings: {
+                ...DEFAULT_SETTINGS.projectSettings,
+                ...((metaObj.settings || {}).projectSettings || {})
+              }
+            }
+          });
+        };
 
-      const openUser = async (uid) => {
+        const stopMeta = root.collection("meta").doc("app").onSnapshot((snap) => {
+          metaObj = snap.exists ? snap.data() : {};
+          syncState();
+        }, (err) => {
+          console.error(err);
+          setError("Kullanıcı meta verileri yüklenemedi.");
+          setLoadingUser(false);
+        });
+
+        const stopEntries = root.collection("entries").onSnapshot((snap) => {
+          const next = {};
+          snap.forEach(doc => { next[doc.id] = doc.data(); });
+          entriesObj = next;
+          syncState();
+        }, (err) => {
+          console.error(err);
+          setError("Kullanıcı kayıtları yüklenemedi.");
+          setLoadingUser(false);
+        });
+
+        const stopPhotos = root.collection("monthPhotos").onSnapshot((snap) => {
+          const next = {};
+          snap.forEach(doc => { next[doc.id] = Array.isArray(doc.data().photos) ? doc.data().photos : []; });
+          photosObj = next;
+          syncState();
+        }, () => {
+          syncState();
+        });
+
+        return () => {
+          stopMeta();
+          stopEntries();
+          stopPhotos();
+        };
+      }, [selectedUid]);
+
+      const openUser = (uid) => {
         setSelectedUid(uid);
         setEditKey(null);
         setEditDraft(null);
-        setLoadingUser(true);
-        setError("");
-        try {
-          setSelectedData(await loadUserDataForAdmin(uid));
-        } catch (err) {
-          console.error(err);
-          setError("Kullanıcı verileri yüklenemedi.");
-          setSelectedData(null);
-        } finally {
-          setLoadingUser(false);
-        }
       };
 
       const beginEdit = (key, entry = {}) => {
@@ -969,11 +1112,6 @@
           const ref = userRoot(selectedUid).collection("entries").doc(editKey);
           if (!editDraft.worked) {
             await ref.delete();
-            setSelectedData(prev => {
-              const nextEntries = { ...(prev.entries || {}) };
-              delete nextEntries[editKey];
-              return { ...prev, entries: nextEntries };
-            });
           } else {
             const clean = {
               worked: true,
@@ -988,7 +1126,6 @@
               photos: Array.isArray(editDraft.photos) ? editDraft.photos : []
             };
             await ref.set(clean, { merge: true });
-            setSelectedData(prev => ({ ...prev, entries: { ...(prev.entries || {}), [editKey]: clean } }));
           }
           setEditKey(null);
           setEditDraft(null);
@@ -1059,9 +1196,10 @@
               <div style={{ fontSize: 11, letterSpacing: 1.2, color: T.dim2, fontWeight: 700, textTransform: "uppercase" }}>Yönetim</div>
               <div style={{ fontSize: 22, fontWeight: 700, marginTop: 3 }}>Kullanıcılar</div>
             </div>
-            <button onClick={refreshUsers} style={{ ...navBtnStyle(T), width: 40, height: 40 }} title="Yenile">
-              <Icon name="refresh-cw" size={17} color={T.text} />
-            </button>
+            <div style={{ fontSize: 11.5, color: T.normal, display: "flex", alignItems: "center", gap: 6, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 999, padding: "6px 12px" }}>
+              <span style={{ width: 7, height: 7, borderRadius: "50%", background: T.normal }} />
+              <span>Canlı senkronizasyon aktif</span>
+            </div>
           </div>
 
           {error && <div style={{ background: T.surface2, border: `1px solid ${T.danger}`, color: T.danger, borderRadius: 12, padding: 12, fontSize: 12, marginBottom: 12 }}>{error}</div>}
@@ -1103,7 +1241,7 @@
             <div>
               {selectedUid ? (
                 <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 18, padding: 16 }}>
-                  {loadingUser ? <div style={{ color: T.dim, textAlign: "center", padding: 20 }}>Kullanıcı verileri yükleniyor…</div> : selectedData && (
+                  {loadingUser && !selectedData ? <div style={{ color: T.dim, textAlign: "center", padding: 20 }}>Kullanıcı verileri yükleniyor…</div> : selectedData && (
                     <>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -1549,26 +1687,15 @@
         setTimeout(() => window.print(), 60);
       };
 
-      const readFileAsDataURL = (file) => new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-
       const handleImageUpload = async (e) => {
         const files = Array.from(e.target.files || []);
         if (files.length === 0) return;
 
-        const tooBig = files.find((f) => f.size > 5 * 1024 * 1024);
-        if (tooBig) {
-          alert("Lütfen her biri 5MB'dan küçük fotoğraflar seçiniz.");
-          return;
-        }
-
         try {
-          const dataUrls = await Promise.all(files.map(readFileAsDataURL));
-          onAddPhotos(dataUrls);
+          const compressedUrls = await Promise.all(files.map(f => compressImageFile(f, 760, 0.7)));
+          onAddPhotos(compressedUrls);
+        } catch (err) {
+          alert(err?.message || "Fotoğraf işlenemedi.");
         } finally {
           if (fileInputRef.current) fileInputRef.current.value = "";
         }
@@ -1658,7 +1785,7 @@
                       <button onClick={() => fileInputRef.current && fileInputRef.current.click()} className="no-print" style={{ width: "100%", background: T.surface2, color: T.dim, border: `1px dashed ${T.border}`, borderRadius: 12, padding: "20px 0", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, cursor: "pointer" }}>
                         <Icon name="camera" size={24} color={T.accent} />
                         <span style={{ fontSize: 13.5, fontWeight: 600, color: T.text }}>{monthLabel} İçin Fotoğraf/Fiş Yükle</span>
-                        <span style={{ fontSize: 11.5, color: T.dim2 }}>Birden fazla seçebilirsiniz: puantaj cetveli, imza şablonu veya fiş görselleri</span>
+                        <span style={{ fontSize: 11.5, color: T.dim2 }}>Otomatik sıkıştırılarak kaydedilir (Storage gerekmez)</span>
                       </button>
                     )}
                   </div>
@@ -2109,19 +2236,17 @@
       const [saving, setSaving] = useState(false);
       const avatarInputRef = useRef(null);
 
-      const handleAvatarPick = (e) => {
+      const handleAvatarPick = async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
-        if (file.size > 5 * 1024 * 1024) {
-          alert("Lütfen 5MB'dan küçük bir fotoğraf seçiniz.");
-          return;
+        try {
+          const compressed = await compressImageFile(file, 360, 0.78);
+          setPhotoURL(compressed);
+        } catch (err) {
+          alert(err?.message || "Profil fotoğrafı işlenemedi.");
+        } finally {
+          if (avatarInputRef.current) avatarInputRef.current.value = "";
         }
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          setPhotoURL(String(reader.result || ""));
-        };
-        reader.readAsDataURL(file);
-        if (avatarInputRef.current) avatarInputRef.current.value = "";
       };
 
       const submit = async () => {
@@ -2155,7 +2280,7 @@
             )}
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13.5, fontWeight: 700 }}>Profil Fotoğrafı</div>
-              <div style={{ fontSize: 11.5, color: T.dim, marginTop: 2, marginBottom: 8 }}>PNG veya JPG (en fazla 5 MB)</div>
+              <div style={{ fontSize: 11.5, color: T.dim, marginTop: 2, marginBottom: 8 }}>Otomatik sıkıştırılır (Storage gerekmez)</div>
               <input type="file" accept="image/*" ref={avatarInputRef} onChange={handleAvatarPick} style={{ display: "none" }} />
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button type="button" onClick={() => avatarInputRef.current && avatarInputRef.current.click()} style={{ background: T.surface3, color: T.text, border: `1px solid ${T.border}`, borderRadius: 9, padding: "6px 11px", fontSize: 12, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5 }}>
@@ -2263,24 +2388,14 @@
       const [photos, setPhotos] = useState(entry?.photos || []);
       const dayPhotoInputRef = useRef(null);
 
-      const readFileAsDataURL = (file) => new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-
       const handleDayPhotoUpload = async (e) => {
         const files = Array.from(e.target.files || []);
         if (files.length === 0) return;
-        const tooBig = files.find((f) => f.size > 5 * 1024 * 1024);
-        if (tooBig) {
-          alert("Lütfen her biri 5MB'dan küçük fotoğraflar seçiniz.");
-          return;
-        }
         try {
-          const dataUrls = await Promise.all(files.map(readFileAsDataURL));
-          setPhotos((prev) => [...prev, ...dataUrls]);
+          const compressedUrls = await Promise.all(files.map(f => compressImageFile(f, 700, 0.68)));
+          setPhotos((prev) => [...prev, ...compressedUrls]);
+        } catch (err) {
+          alert(err?.message || "Fotoğraf işlenemedi.");
         } finally {
           if (dayPhotoInputRef.current) dayPhotoInputRef.current.value = "";
         }
