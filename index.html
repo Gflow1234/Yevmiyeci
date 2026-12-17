@@ -20,9 +20,9 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-storage-compat.js"></script>
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    html, body, #root { width: 100%; min-height: 100%; }
-    body { margin: 0; padding: 0; overflow: hidden; overscroll-behavior: none; }
-    
+    html, body, #root { width: 100%; height: 100dvh; min-height: 100svh; margin: 0; padding: 0; overflow: hidden; }
+    body { overscroll-behavior: none; }
+
     @media print {
       body * { visibility: hidden; }
       #printable-area, #printable-area * { visibility: visible; }
@@ -37,16 +37,14 @@
   <script type="text/babel">
     const { useState, useEffect, useMemo, useRef } = React;
 
-    // Firebase yapılandırması: Firebase Console > Project settings > Your apps > Web app
-    // Buradaki değerleri kendi Firebase projenizin web uygulaması bilgileriyle doldurun.
     const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyB4dpGErV_eBcdoUc7UMWqmF9ZTEq1qkGw",
-  authDomain: "yevmiyecigunlugu.firebaseapp.com",
-  projectId: "yevmiyecigunlugu",
-  storageBucket: "yevmiyecigunlugu.firebasestorage.app",
-  messagingSenderId: "785020312616",
-  appId: "1:785020312616:web:27923056f4970df1c4291d"
-};
+      apiKey: "AIzaSyB4dpGErV_eBcdoUc7UMWqmF9ZTEq1qkGw",
+      authDomain: "yevmiyecigunlugu.firebaseapp.com",
+      projectId: "yevmiyecigunlugu",
+      storageBucket: "yevmiyecigunlugu.firebasestorage.app",
+      messagingSenderId: "785020312616",
+      appId: "1:785020312616:web:27923056f4970df1c4291d"
+    };
 
     const FIREBASE_READY = Object.values(FIREBASE_CONFIG).every(v => v && !String(v).startsWith("BURAYA_"));
     let firebaseApp = null, firebaseAuth = null, firebaseDb = null, firebaseStorage = null;
@@ -56,8 +54,7 @@
       firebaseDb = firebase.firestore();
       firebaseStorage = firebase.storage();
     }
-    
-    // --- Lucide Icon Entegrasyonu ---
+
     const Icon = ({ name, size = 20, color = "currentColor", strokeWidth = 2, style = {} }) => {
       const ref = useRef(null);
       useEffect(() => {
@@ -71,7 +68,6 @@
       return <span ref={ref} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", ...style }} />;
     };
 
-    /* ---------------- Theme tokens ---------------- */
     const DARK = {
       mode: "dark", bg: "#14171d", surface: "#1b1f27", surface2: "#232833", surface3: "#282e3a",
       border: "#2d323d", text: "#f0f1f4", dim: "#9096a3", dim2: "#656c7a", accent: "#caa356",
@@ -88,11 +84,16 @@
     const WEEKDAYS = ["Pzt", "Sal", "Çrş", "Prş", "Cum", "Cmt", "Paz"];
     const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 
-    /* ---------------- Helpers ---------------- */
     const pad2 = (n) => String(n).padStart(2, "0");
     const dateKey = (y, m, d) => `${y}-${pad2(m + 1)}-${pad2(d)}`;
     const monthKey = (y, m) => `${y}-${pad2(m + 1)}`;
     const todayKey = () => { const t = new Date(); return dateKey(t.getFullYear(), t.getMonth(), t.getDate()); };
+
+    const toNum = (v, fallback = 0) => {
+      if (v === "" || v === null || v === undefined) return fallback;
+      const n = Number(String(v).replace(",", "."));
+      return Number.isFinite(n) ? n : fallback;
+    };
 
     function rangeHours(start, end) {
       if (!start || !end) return 0;
@@ -110,17 +111,17 @@
     function getProjectSettings(pName, settings) {
       const p = settings.projectSettings?.[pName] || {};
       return {
-        dailyWage: p.dailyWage ?? settings.dailyWage ?? 1000,
+        dailyWage: toNum(p.dailyWage ?? settings.dailyWage, 1000),
         standardStart: p.standardStart ?? settings.standardStart ?? "08:00",
         standardEnd: p.standardEnd ?? settings.standardEnd ?? "17:00",
-        dailyBreakHours: p.dailyBreakHours ?? settings.dailyBreakHours ?? 1,
-        otMultiplier: p.otMultiplier ?? settings.otMultiplier ?? 1.5,
-        saturdayMultiplier: p.saturdayMultiplier ?? settings.saturdayMultiplier ?? 1.5,
-        saturdayOvertimeMultiplier: p.saturdayOvertimeMultiplier ?? p.saturdayMultiplier ?? settings.saturdayMultiplier ?? 1.5,
-        holidayMultiplier: p.holidayMultiplier ?? settings.holidayMultiplier ?? 2,
-        holidayOvertimeMultiplier: p.holidayOvertimeMultiplier ?? p.holidayMultiplier ?? settings.holidayMultiplier ?? 2,
-        transportGo: p.transportGo ?? 0,
-        transportReturn: p.transportReturn ?? 0,
+        dailyBreakHours: toNum(p.dailyBreakHours ?? settings.dailyBreakHours, 1),
+        otMultiplier: toNum(p.otMultiplier ?? settings.otMultiplier, 1.5),
+        saturdayMultiplier: toNum(p.saturdayMultiplier ?? settings.saturdayMultiplier, 1.5),
+        saturdayOvertimeMultiplier: toNum(p.saturdayOvertimeMultiplier ?? p.saturdayMultiplier ?? settings.saturdayMultiplier, 1.5),
+        holidayMultiplier: toNum(p.holidayMultiplier ?? settings.holidayMultiplier, 2),
+        holidayOvertimeMultiplier: toNum(p.holidayOvertimeMultiplier ?? p.holidayMultiplier ?? settings.holidayMultiplier, 2),
+        transportGo: toNum(p.transportGo, 0),
+        transportReturn: toNum(p.transportReturn, 0),
       };
     }
 
@@ -158,7 +159,7 @@
       return { hourlyRate, standardNet, netHours, normalHours, otHours, basePay: wagePay, finalPay, transportPay, isSaturday, isSunday, isHoliday };
     }
 
-        const fmtMoney = (n) => (isFinite(n) ? n : 0).toLocaleString("tr-TR", { maximumFractionDigits: 0 }) + " ₺";
+    const fmtMoney = (n) => (isFinite(n) ? n : 0).toLocaleString("tr-TR", { maximumFractionDigits: 0 }) + " ₺";
     const fmtHours = (n) => (isFinite(n) ? n : 0).toLocaleString("tr-TR", { maximumFractionDigits: 1 }) + " sa";
     const initialsOf = (f, l) => `${(f || "").trim()[0] || ""}${(l || "").trim()[0] || ""}`.toUpperCase() || "?";
 
@@ -176,7 +177,7 @@
       transportReturn: 0
     };
 
-    const DEFAULT_SETTINGS = { 
+    const DEFAULT_SETTINGS = {
       activeProject: "Genel Proje",
       projects: ["Genel Proje", "Saha Çalışması", "Atölye"],
       projectSettings: {
@@ -187,11 +188,8 @@
     };
     const DEFAULT_PROFILE = { firstName: "", lastName: "" };
 
-    /* ---------------- Cloud Storage ---------------- */
     const userRoot = (uid) => firebaseDb.collection("users").doc(uid);
 
-    // Admin kontrolü Firestore'daki admins/{uid} belgesine göre yapılır.
-    // Admin belgesini yalnızca Firebase Console üzerinden oluşturun.
     async function isAdminUser(user) {
       if (!user || !firebaseDb) return false;
       try {
@@ -292,7 +290,6 @@
       await userRoot(user.uid).collection("monthPhotos").doc(monthKeyValue).set({ photos }, { merge: true });
     }
 
-    /* ---------------- App ---------------- */
     function App() {
       const [user, setUser] = useState(null);
       const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -374,11 +371,21 @@
         });
       };
 
-      const markNotificationRead = async (id) => {
-        if (!user || !firebaseDb || readNotificationIds.includes(id)) return;
-        await userRoot(user.uid).collection("notificationReads").doc(id).set({
-          readAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
+      const markAllNotificationsRead = async (items = notifications) => {
+        if (!user || !firebaseDb) return;
+        const unread = items.filter(n => !readNotificationIds.includes(n.id));
+        if (unread.length === 0) return;
+        setReadNotificationIds(prev => Array.from(new Set([...prev, ...unread.map(n => n.id)])));
+        await Promise.all(
+          unread.map(n => userRoot(user.uid).collection("notificationReads").doc(n.id).set({
+            readAt: firebase.firestore.FieldValue.serverTimestamp()
+          }))
+        );
+      };
+
+      const handleOpenNotifications = () => {
+        setNotificationsOpen(true);
+        markAllNotificationsRead(notifications).catch(e => console.error("Okundu bilgisi kaydedilemedi:", e));
       };
 
       const unreadNotificationCount = notifications.filter(n => !readNotificationIds.includes(n.id)).length;
@@ -457,10 +464,10 @@
           const projName = v.project || settings.activeProject || "Genel Proje";
           const pSet = getProjectSettings(projName, settings);
           const th = totalHoursOf(v.ranges);
-          
+
           let tPay = 0;
-          if (v.includeTransportGo) tPay += v.transportGoVal ?? pSet.transportGo;
-          if (v.includeTransportReturn) tPay += v.transportReturnVal ?? pSet.transportReturn;
+          if (v.includeTransportGo) tPay += toNum(v.transportGoVal ?? pSet.transportGo, 0);
+          if (v.includeTransportReturn) tPay += toNum(v.transportReturnVal ?? pSet.transportReturn, 0);
 
           const p = payOf(th, v.holiday, pSet, tPay, k);
           days += 1; normal += p.normalHours; ot += p.otHours; pay += p.finalPay; transport += tPay;
@@ -512,11 +519,11 @@
       }
 
       return (
-        <div style={{ background: T.bg, color: T.text, height: "100dvh", minHeight: "100svh", display: "flex", flexDirection: "column", fontFamily: "-apple-system, system-ui, sans-serif", transition: "background .2s ease, color .2s ease" }}>
+        <div style={{ background: T.bg, color: T.text, height: "100dvh", minHeight: "100svh", display: "flex", flexDirection: "column", overflow: "hidden", fontFamily: "-apple-system, system-ui, sans-serif", transition: "background .2s ease, color .2s ease" }}>
           <style>{`
             * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
             .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-            .scrollarea { min-height: 0; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+            .scrollarea { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: 16px; }
             .scrollarea::-webkit-scrollbar { display: none; }
             input[type="time"], input[type="number"], input[type="text"], input[type="password"], select {
               background: ${T.surface3}; color: ${T.text}; border: 1px solid ${T.border};
@@ -528,9 +535,18 @@
             .sheet { animation: slideUp .22s ease; }
             @keyframes slideUp { from { transform: translateY(16px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
             button { font-family: inherit; }
+            .bottom-nav {
+              flex-shrink: 0;
+              border-top: 1px solid ${T.border};
+              background: ${T.surface};
+              display: flex;
+              padding-left: max(0px, env(safe-area-inset-left));
+              padding-right: max(0px, env(safe-area-inset-right));
+              padding-bottom: max(10px, env(safe-area-inset-bottom));
+            }
           `}</style>
 
-          <div className="scrollarea" style={{ flex: 1, overflowY: "auto", paddingBottom: 12 }}>
+          <div className="scrollarea">
             {tab === "home" && (
               <HomeTab
                 T={T} themeMode={themeMode} toggleTheme={toggleTheme}
@@ -542,21 +558,21 @@
                 todayEntry={entries[todayKey()]}
                 onLock={() => firebaseAuth && firebaseAuth.signOut()}
                 unreadNotificationCount={unreadNotificationCount}
-                onOpenNotifications={() => setNotificationsOpen(true)}
+                onOpenNotifications={handleOpenNotifications}
               />
             )}
             {tab === "calendar" && (
               <CalendarTab T={T} cursor={cursor} monthLabel={monthLabel} changeMonth={changeMonth} grid={grid} entries={entries} settings={settings} onSelect={setSelectedKey} />
             )}
             {tab === "summary" && (
-              <SummaryTab 
-                T={T} 
-                monthLabel={monthLabel} 
-                changeMonth={changeMonth} 
-                monthEntries={monthEntries} 
-                monthSummary={monthSummary} 
-                settings={settings} 
-                onSelect={setSelectedKey} 
+              <SummaryTab
+                T={T}
+                monthLabel={monthLabel}
+                changeMonth={changeMonth}
+                monthEntries={monthEntries}
+                monthSummary={monthSummary}
+                settings={settings}
+                onSelect={setSelectedKey}
                 profile={profile}
                 currentMonthKey={currentMonthKey}
                 photos={monthPhotos[currentMonthKey] || []}
@@ -589,18 +605,10 @@
               readNotificationIds={readNotificationIds}
               onClose={() => setNotificationsOpen(false)}
               onCreate={createNotification}
-              onMarkRead={markNotificationRead}
             />
           )}
 
           <TabBar T={T} tab={tab} setTab={handleTabChange} isAdmin={isAdmin} />
-
-          <style>{`
-            .bottom-nav { padding-left: max(0px, env(safe-area-inset-left)); padding-right: max(0px, env(safe-area-inset-right)); }
-            @media (display-mode: standalone) {
-              .bottom-nav { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
-            }
-          `}</style>
 
           {showGuardModal && (
             <GuardModal
@@ -645,7 +653,6 @@
       );
     }
 
-    /* ---------------- Google Giriş Ekranı ---------------- */
     function AuthScreen({ T }) {
       const [error, setError] = useState("");
       const [busy, setBusy] = useState(false);
@@ -664,7 +671,7 @@
       };
 
       return (
-        <div style={{ background: T.bg, color: T.text, height: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, fontFamily: "-apple-system, system-ui, sans-serif" }}>
+        <div style={{ background: T.bg, color: T.text, height: "100dvh", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, fontFamily: "-apple-system, system-ui, sans-serif" }}>
           <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 24, padding: "32px 24px", width: "100%", maxWidth: 380, textAlign: "center", boxShadow: T.shadow }}>
             <div style={{ width: 60, height: 60, borderRadius: "50%", background: T.surface2, display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px", color: T.accent }}>
               <Icon name="cloud" size={28} color={T.accent} />
@@ -686,7 +693,6 @@
       );
     }
 
-    /* ---------------- Admin Panel ---------------- */
     function AdminTab({ T, currentUser }) {
       const [users, setUsers] = useState([]);
       const [selectedUid, setSelectedUid] = useState(null);
@@ -694,6 +700,7 @@
       const [loadingUsers, setLoadingUsers] = useState(true);
       const [loadingUser, setLoadingUser] = useState(false);
       const [search, setSearch] = useState("");
+      const [showAllDays, setShowAllDays] = useState(true);
       const [error, setError] = useState("");
       const [editKey, setEditKey] = useState(null);
       const [editDraft, setEditDraft] = useState(null);
@@ -718,6 +725,8 @@
 
       const openUser = async (uid) => {
         setSelectedUid(uid);
+        setEditKey(null);
+        setEditDraft(null);
         setLoadingUser(true);
         setError("");
         try {
@@ -731,17 +740,19 @@
         }
       };
 
-      const beginEdit = (key, entry) => {
+      const beginEdit = (key, entry = {}) => {
+        const defaultProj = selectedData?.settings?.activeProject || selectedData?.settings?.projects?.[0] || "Genel Proje";
+        const ps = getProjectSettings(entry.project || defaultProj, selectedData?.settings || DEFAULT_SETTINGS);
         setEditKey(key);
         setEditDraft({
           worked: entry.worked ?? true,
-          project: entry.project || selectedData?.settings?.activeProject || "Genel Proje",
-          ranges: Array.isArray(entry.ranges) && entry.ranges.length ? entry.ranges.map(r => ({ ...r })) : [{ start: "08:00", end: "17:00" }],
+          project: entry.project || defaultProj,
+          ranges: Array.isArray(entry.ranges) && entry.ranges.length ? entry.ranges.map(r => ({ ...r })) : [{ start: ps.standardStart || "08:00", end: ps.standardEnd || "17:00" }],
           holiday: !!entry.holiday,
-          includeTransportGo: !!entry.includeTransportGo,
-          transportGoVal: Number(entry.transportGoVal || 0),
-          includeTransportReturn: !!entry.includeTransportReturn,
-          transportReturnVal: Number(entry.transportReturnVal || 0),
+          includeTransportGo: entry.includeTransportGo ?? true,
+          transportGoVal: String(entry.transportGoVal ?? ps.transportGo ?? 0),
+          includeTransportReturn: entry.includeTransportReturn ?? true,
+          transportReturnVal: String(entry.transportReturnVal ?? ps.transportReturn ?? 0),
           note: entry.note || "",
           photos: Array.isArray(entry.photos) ? entry.photos : []
         });
@@ -752,14 +763,38 @@
         setSavingEdit(true);
         setError("");
         try {
-          const clean = { ...editDraft, ranges: editDraft.ranges.filter(r => r.start && r.end) };
-          await userRoot(selectedUid).collection("entries").doc(editKey).set(clean, { merge: true });
-          setSelectedData(prev => ({ ...prev, entries: { ...prev.entries, [editKey]: clean } }));
-          setEditKey(null); setEditDraft(null);
+          const ref = userRoot(selectedUid).collection("entries").doc(editKey);
+          if (!editDraft.worked) {
+            await ref.delete();
+            setSelectedData(prev => {
+              const nextEntries = { ...(prev.entries || {}) };
+              delete nextEntries[editKey];
+              return { ...prev, entries: nextEntries };
+            });
+          } else {
+            const clean = {
+              worked: true,
+              project: editDraft.project,
+              ranges: editDraft.ranges.filter(r => r.start && r.end),
+              holiday: !!editDraft.holiday,
+              includeTransportGo: !!editDraft.includeTransportGo,
+              transportGoVal: toNum(editDraft.transportGoVal, 0),
+              includeTransportReturn: !!editDraft.includeTransportReturn,
+              transportReturnVal: toNum(editDraft.transportReturnVal, 0),
+              note: editDraft.note || "",
+              photos: Array.isArray(editDraft.photos) ? editDraft.photos : []
+            };
+            await ref.set(clean, { merge: true });
+            setSelectedData(prev => ({ ...prev, entries: { ...(prev.entries || {}), [editKey]: clean } }));
+          }
+          setEditKey(null);
+          setEditDraft(null);
         } catch (err) {
           console.error(err);
           setError("Kayıt kaydedilemedi. Firestore güvenlik kurallarını kontrol edin.");
-        } finally { setSavingEdit(false); }
+        } finally {
+          setSavingEdit(false);
+        }
       };
 
       const filtered = users.filter(u => {
@@ -770,14 +805,29 @@
 
       const entries = selectedData?.entries || {};
       const workedEntries = Object.entries(entries).filter(([, v]) => v?.worked).sort(([a], [b]) => b.localeCompare(a));
+
+      const dayList = useMemo(() => {
+        const keys = new Set(Object.keys(entries));
+        if (showAllDays) {
+          const now = new Date();
+          for (let i = 0; i < 31; i++) {
+            const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+            keys.add(dateKey(d.getFullYear(), d.getMonth(), d.getDate()));
+          }
+        }
+        return Array.from(keys)
+          .sort((a, b) => b.localeCompare(a))
+          .map(k => [k, entries[k] || {}]);
+      }, [entries, showAllDays]);
+
       const monthlyTotals = {};
       workedEntries.forEach(([k, v]) => {
         const month = k.slice(0, 7);
         const proj = v.project || selectedData?.settings?.activeProject || "Genel Proje";
         const ps = getProjectSettings(proj, selectedData?.settings || DEFAULT_SETTINGS);
         let transport = 0;
-        if (v.includeTransportGo) transport += Number(v.transportGoVal ?? ps.transportGo ?? 0);
-        if (v.includeTransportReturn) transport += Number(v.transportReturnVal ?? ps.transportReturn ?? 0);
+        if (v.includeTransportGo) transport += toNum(v.transportGoVal ?? ps.transportGo, 0);
+        if (v.includeTransportReturn) transport += toNum(v.transportReturnVal ?? ps.transportReturn, 0);
         const calc = payOf(totalHoursOf(v.ranges), v.holiday, ps, transport, k);
         if (!monthlyTotals[month]) monthlyTotals[month] = { pay: 0, days: 0, hours: 0, ot: 0 };
         monthlyTotals[month].pay += calc.finalPay;
@@ -785,13 +835,14 @@
         monthlyTotals[month].hours += calc.netHours;
         monthlyTotals[month].ot += calc.otHours;
       });
+
       const totalPay = workedEntries.reduce((sum, [k, v]) => {
         const proj = v.project || selectedData?.settings?.activeProject || "Genel Proje";
         const ps = getProjectSettings(proj, selectedData?.settings || DEFAULT_SETTINGS);
         const raw = totalHoursOf(v.ranges);
         let transport = 0;
-        if (v.includeTransportGo) transport += Number(v.transportGoVal ?? ps.transportGo ?? 0);
-        if (v.includeTransportReturn) transport += Number(v.transportReturnVal ?? ps.transportReturn ?? 0);
+        if (v.includeTransportGo) transport += toNum(v.transportGoVal ?? ps.transportGo, 0);
+        if (v.includeTransportReturn) transport += toNum(v.transportReturnVal ?? ps.transportReturn, 0);
         return sum + payOf(raw, v.holiday, ps, transport, k).finalPay;
       }, 0);
 
@@ -872,24 +923,42 @@
                     </div>
                   )}
 
-                  <div style={{ fontSize: 11, color: T.dim2, fontWeight: 700, letterSpacing: 1, marginBottom: 7 }}>YEVMİYE KAYITLARI VE GÜNLÜK NOTLAR</div>
-                  {workedEntries.length === 0 ? <div style={{ color: T.dim, fontSize: 13, padding: "12px 0" }}>Henüz çalışma kaydı yok.</div> : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 360, overflowY: "auto" }}>
-                      {workedEntries.map(([k, v]) => {
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+                    <div style={{ fontSize: 11, color: T.dim2, fontWeight: 700, letterSpacing: 1 }}>GÜNLÜK KAYITLAR (ÇALIŞILMAYAN GÜNLER DAHİL)</div>
+                    <button onClick={() => setShowAllDays(s => !s)} style={{ background: T.surface2, border: `1px solid ${T.border}`, color: T.text, borderRadius: 8, padding: "5px 9px", fontSize: 11, cursor: "pointer" }}>
+                      {showAllDays ? "Yalnızca kayıtlı günler" : "Son 30 günü göster"}
+                    </button>
+                  </div>
+
+                  {dayList.length === 0 ? <div style={{ color: T.dim, fontSize: 13, padding: "12px 0" }}>Gösterilecek gün bulunmuyor.</div> : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 380, overflowY: "auto" }}>
+                      {dayList.map(([k, v]) => {
+                        const isWorked = !!v?.worked;
                         const proj = v.project || selectedData.settings.activeProject || "Genel Proje";
                         const ps = getProjectSettings(proj, selectedData.settings);
                         let transport = 0;
-                        if (v.includeTransportGo) transport += Number(v.transportGoVal ?? ps.transportGo ?? 0);
-                        if (v.includeTransportReturn) transport += Number(v.transportReturnVal ?? ps.transportReturn ?? 0);
-                        const calc = payOf(totalHoursOf(v.ranges), v.holiday, ps, transport, k);
-                        return <div key={k} style={{ background: T.surface2, borderRadius: 11, padding: "10px 11px", display: "flex", flexDirection: "column", gap: 7 }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-                            <div><div style={{ fontSize: 13, fontWeight: 700 }}>{k}</div><div style={{ color: T.dim, fontSize: 11.5 }}>{proj} · {fmtHours(calc.netHours)}{calc.otHours ? ` · ${fmtHours(calc.otHours)} fazla mesai` : ""}</div></div>
-                            <div style={{ textAlign: "right" }}><div className="mono" style={{ color: T.accent, fontWeight: 700, fontSize: 13 }}>{fmtMoney(calc.finalPay)}</div><button onClick={() => beginEdit(k, v)} style={{ marginTop: 5, border: `1px solid ${T.border}`, background: T.surface, color: T.text, borderRadius: 8, padding: "5px 9px", fontSize: 11, cursor: "pointer" }}>Düzenle</button></div>
+                        if (v.includeTransportGo) transport += toNum(v.transportGoVal ?? ps.transportGo, 0);
+                        if (v.includeTransportReturn) transport += toNum(v.transportReturnVal ?? ps.transportReturn, 0);
+                        const calc = isWorked ? payOf(totalHoursOf(v.ranges), v.holiday, ps, transport, k) : null;
+                        return (
+                          <div key={k} style={{ background: T.surface2, borderRadius: 11, padding: "10px 11px", display: "flex", flexDirection: "column", gap: 7, opacity: isWorked ? 1 : 0.9 }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                              <div>
+                                <div style={{ fontSize: 13, fontWeight: 700 }}>{k}</div>
+                                <div style={{ color: isWorked ? T.dim : T.dim2, fontSize: 11.5 }}>
+                                  {isWorked ? `${proj} · ${fmtHours(calc.netHours)}${calc.otHours ? ` · ${fmtHours(calc.otHours)} fazla mesai` : ""}` : "Çalışıldı olarak işaretlenmemiş"}
+                                </div>
+                              </div>
+                              <div style={{ textAlign: "right" }}>
+                                {isWorked && <div className="mono" style={{ color: T.accent, fontWeight: 700, fontSize: 13 }}>{fmtMoney(calc.finalPay)}</div>}
+                                <button onClick={() => beginEdit(k, v)} style={{ marginTop: isWorked ? 5 : 0, border: `1px solid ${T.border}`, background: T.surface, color: T.text, borderRadius: 8, padding: "5px 9px", fontSize: 11, cursor: "pointer" }}>
+                                  {isWorked ? "Düzenle" : "Ekle / Düzenle"}
+                                </button>
+                              </div>
+                            </div>
+                            {v.note && <div style={{ whiteSpace: "pre-wrap", borderTop: `1px solid ${T.border}`, paddingTop: 7, color: T.dim, fontSize: 12 }}><b style={{ color: T.text }}>Günlük not:</b> {v.note}</div>}
                           </div>
-                          {v.note && <div style={{ whiteSpace: "pre-wrap", borderTop: `1px solid ${T.border}`, paddingTop: 7, color: T.dim, fontSize: 12 }}><b style={{ color: T.text }}>Günlük not:</b> {v.note}</div>}
-                          {(!v.note || !v.note.trim()) && <div style={{ color: T.dim2, fontSize: 11 }}>Bu gün için not girilmemiş.</div>}
-                        </div>;
+                        );
                       })}
                     </div>
                   )}
@@ -912,9 +981,9 @@
                       <button onClick={() => setEditDraft(d => ({ ...d, ranges: [...d.ranges, { start: "17:00", end: "20:00" }] }))} style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 9px", color: T.text, fontSize: 11, marginBottom: 10 }}>+ Saat aralığı ekle</button>
                       <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 8 }}><input type="checkbox" checked={editDraft.holiday} onChange={e => setEditDraft(d => ({ ...d, holiday: e.target.checked }))}/> Resmi tatil / hafta tatili</label>
                       <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 8 }}><input type="checkbox" checked={editDraft.includeTransportGo} onChange={e => setEditDraft(d => ({ ...d, includeTransportGo: e.target.checked }))}/> Gidiş yol ücreti</label>
-                      {editDraft.includeTransportGo && <input type="number" value={editDraft.transportGoVal} onChange={e => setEditDraft(d => ({ ...d, transportGoVal: Number(e.target.value) }))} placeholder="Gidiş ücreti" style={{ width: "100%", marginBottom: 8 }} />}
+                      {editDraft.includeTransportGo && <input type="text" inputMode="decimal" value={editDraft.transportGoVal} onChange={e => setEditDraft(d => ({ ...d, transportGoVal: e.target.value }))} placeholder="Gidiş ücreti" style={{ width: "100%", marginBottom: 8 }} />}
                       <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 8 }}><input type="checkbox" checked={editDraft.includeTransportReturn} onChange={e => setEditDraft(d => ({ ...d, includeTransportReturn: e.target.checked }))}/> Dönüş yol ücreti</label>
-                      {editDraft.includeTransportReturn && <input type="number" value={editDraft.transportReturnVal} onChange={e => setEditDraft(d => ({ ...d, transportReturnVal: Number(e.target.value) }))} placeholder="Dönüş ücreti" style={{ width: "100%", marginBottom: 8 }} />}
+                      {editDraft.includeTransportReturn && <input type="text" inputMode="decimal" value={editDraft.transportReturnVal} onChange={e => setEditDraft(d => ({ ...d, transportReturnVal: e.target.value }))} placeholder="Dönüş ücreti" style={{ width: "100%", marginBottom: 8 }} />}
                       <div style={{ fontSize: 12, color: T.dim, margin: "4px 0" }}>Günlük not</div>
                       <textarea value={editDraft.note} onChange={e => setEditDraft(d => ({ ...d, note: e.target.value }))} rows={3} style={{ width: "100%", resize: "vertical", marginBottom: 10 }}/>
                       <div style={{ display: "flex", gap: 8 }}>
@@ -935,7 +1004,6 @@
       );
     }
 
-    /* ---------------- Guard Modal ---------------- */
     function GuardModal({ T, onSave, onDiscard, onCancel }) {
       return (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 99, padding: 20 }}>
@@ -958,7 +1026,6 @@
       );
     }
 
-    /* ---------------- Tab bar ---------------- */
     function TabBar({ T, tab, setTab, isAdmin }) {
       const items = [
         { id: "home", label: "Ana Sayfa", icon: "home" },
@@ -968,12 +1035,12 @@
         ...(isAdmin ? [{ id: "admin", label: "Yönetim", icon: "shield-check" }] : []),
       ];
       return (
-        <div className="no-print bottom-nav" style={{ borderTop: `1px solid ${T.border}`, background: T.surface, display: "flex", flexShrink: 0, paddingBottom: "max(8px, env(safe-area-inset-bottom))" }}>
+        <div className="no-print bottom-nav">
           {items.map(({ id, label, icon }) => {
             const active = tab === id;
             return (
               <button key={id} onClick={() => setTab(id)} className="tabbtn"
-                style={{ flex: 1, minWidth: 0, background: "none", border: "none", padding: "10px 0 8px", display: "flex", flexDirection: "column", alignItems: "center", gap: 3, color: active ? T.accent : T.dim, cursor: "pointer" }}>
+                style={{ flex: 1, minWidth: 0, background: "none", border: "none", padding: "10px 0 6px", display: "flex", flexDirection: "column", alignItems: "center", gap: 3, color: active ? T.accent : T.dim, cursor: "pointer" }}>
                 <Icon name={icon} size={21} strokeWidth={active ? 2.3 : 1.7} color={active ? T.accent : T.dim} />
                 <span style={{ fontSize: 10.5, fontWeight: active ? 600 : 400 }}>{label}</span>
               </button>
@@ -983,7 +1050,6 @@
       );
     }
 
-    /* ---------------- Month nav ---------------- */
     function MonthNav({ T, label, changeMonth }) {
       return (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "18px 16px 10px" }}>
@@ -995,7 +1061,6 @@
     }
     const navBtnStyle = (T) => ({ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 10, width: 34, height: 34, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" });
 
-    /* ---------------- Home tab ---------------- */
     function HomeTab({ T, themeMode, toggleTheme, profile, monthLabel, monthSummary, onEditProfile, onGoCalendar, onGoSummary, onOpenToday, todayEntry, onLock, unreadNotificationCount = 0, onOpenNotifications }) {
       const hasName = profile.firstName || profile.lastName;
       const fullName = hasName ? `${profile.firstName} ${profile.lastName}`.trim() : "İsim eklenmedi";
@@ -1071,14 +1136,12 @@
       );
     }
 
-    /* ---------------- Notifications ---------------- */
-    function NotificationCenter({ T, isAdmin, notifications, readNotificationIds, onClose, onCreate, onMarkRead }) {
+    function NotificationCenter({ T, isAdmin, notifications, readNotificationIds, onClose, onCreate }) {
       const [creating, setCreating] = useState(false);
       const [title, setTitle] = useState("");
       const [message, setMessage] = useState("");
       const [saving, setSaving] = useState(false);
       const [error, setError] = useState("");
-      const unreadCount = notifications.filter(n => !readNotificationIds.includes(n.id)).length;
 
       const submit = async () => {
         if (!title.trim() || !message.trim()) { setError("Başlık ve bildirim metni boş bırakılamaz."); return; }
@@ -1098,7 +1161,7 @@
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
               <div>
                 <div style={{ fontSize: 18, fontWeight: 800 }}>Bildirimler</div>
-                <div style={{ color: T.dim, fontSize: 12, marginTop: 3 }}>{unreadCount} okunmamış bildirim</div>
+                <div style={{ color: T.dim, fontSize: 12, marginTop: 3 }}>Açıldığında bildirimler okundu işaretlenir</div>
               </div>
               <button onClick={onClose} style={navBtnStyle(T)} aria-label="Kapat"><Icon name="x" size={18} color={T.text} /></button>
             </div>
@@ -1132,15 +1195,9 @@
               const date = n.createdAt?.toDate ? n.createdAt.toDate().toLocaleString("tr-TR") : "Yeni";
               return (
                 <div key={n.id} style={{ border: `1px solid ${T.border}`, borderRadius: 13, padding: 13, marginBottom: 9, background: isRead ? T.surface : T.surface2 }}>
-                  <div style={{ display: "flex", alignItems: "flex-start", gap: 9 }}>
-                    {!isRead && <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#e53945", flexShrink: 0, marginTop: 6 }} />}
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 800, fontSize: 14 }}>{n.title || "Bildirim"}</div>
-                      <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13, lineHeight: 1.5, marginTop: 6 }}>{n.message || ""}</div>
-                      <div style={{ color: T.dim, fontSize: 11, marginTop: 9 }}>{date}{n.createdByName ? ` · ${n.createdByName}` : ""}</div>
-                    </div>
-                    {!isRead && <button onClick={() => onMarkRead(n.id).catch(e => { console.error(e); setError("Okundu bilgisi kaydedilemedi."); })} style={{ border: `1px solid ${T.border}`, borderRadius: 9, padding: "7px 9px", background: "transparent", color: T.accent, fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>Okundu</button>}
-                  </div>
+                  <div style={{ fontWeight: 800, fontSize: 14 }}>{n.title || "Bildirim"}</div>
+                  <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13, lineHeight: 1.5, marginTop: 6 }}>{n.message || ""}</div>
+                  <div style={{ color: T.dim, fontSize: 11, marginTop: 9 }}>{date}{n.createdByName ? ` · ${n.createdByName}` : ""}</div>
                 </div>
               );
             })}
@@ -1150,7 +1207,6 @@
       );
     }
 
-    /* ---------------- Calendar tab ---------------- */
     function CalendarTab({ T, cursor, monthLabel, changeMonth, grid, entries, settings, onSelect }) {
       const tKey = todayKey();
       return (
@@ -1215,12 +1271,11 @@
       );
     }
 
-    /* ---------------- Summary tab ---------------- */
     function SummaryTab({ T, monthLabel, changeMonth, monthEntries, monthSummary, settings, onSelect, profile, currentMonthKey, photos, onAddPhotos, onRemovePhoto }) {
       const { days, normal, ot, pay, transport, projectMap } = monthSummary;
       const fullName = `${profile.firstName || ''} ${profile.lastName || ''}`.trim();
       const fileInputRef = useRef(null);
-      const [reportMode, setReportMode] = useState("summary"); // "summary" | "report"
+      const [reportMode, setReportMode] = useState("summary");
 
       const triggerPrint = (mode) => {
         setReportMode(mode);
@@ -1261,7 +1316,7 @@
       return (
         <div>
           <MonthNav T={T} label={monthLabel} changeMonth={changeMonth} />
-          
+
           <div style={{ padding: "0 16px", marginBottom: 12, display: "flex", flexDirection: "column", gap: 8 }} className="no-print">
             <button onClick={() => triggerPrint("summary")} style={{ width: "100%", background: T.surface2, color: T.accent, border: `1px solid ${T.accent}`, borderRadius: 12, padding: "10px 0", fontSize: 14, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}>
               <Icon name="download" size={16} color={T.accent} /> Aylık Puantaj (PDF)
@@ -1272,11 +1327,6 @@
           </div>
 
           <div id="printable-area">
-            <div style={{ display: "none" }} className="print-only">
-              <h2>{reportMode === "report" ? "Çalışma Raporu" : "Puantaj Raporu"} - {monthLabel}</h2>
-              {fullName && <p><strong>Personel:</strong> {fullName}</p>}
-            </div>
-
             <div style={{ margin: "8px 16px 18px", background: T.surface, border: `1px solid ${T.border}`, borderTop: `2px solid ${T.accent}`, borderRadius: 18, padding: "18px 18px 6px", boxShadow: T.shadow }}>
               <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, marginBottom: 12 }}>AY SONU PUANTAJI</div>
               <ReceiptRow T={T} label="Çalışılan gün" value={`${days} gün`} />
@@ -1287,20 +1337,12 @@
               <ReceiptRow T={T} label="TOPLAM KAZANÇ" value={fmtMoney(pay)} big />
             </div>
 
-            {/* --- Ayın Fotoğrafları / Belgeleri Alanı --- */}
             <div style={{ margin: "0 16px 18px" }}>
               <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, marginBottom: 8, paddingLeft: 2 }}>
                 AYLIK FİŞ / BELGE / FOTOĞRAFLAR
               </div>
               <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 16, padding: 14, boxShadow: T.shadow }}>
-                <input 
-                  type="file" 
-                  accept="image/*" 
-                  multiple
-                  ref={fileInputRef} 
-                  onChange={handleImageUpload} 
-                  style={{ display: "none" }} 
-                />
+                <input type="file" accept="image/*" multiple ref={fileInputRef} onChange={handleImageUpload} style={{ display: "none" }} />
 
                 {photos && photos.length > 0 ? (
                   <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -1317,18 +1359,12 @@
                         </div>
                       ))}
                     </div>
-                    <button 
-                      onClick={() => fileInputRef.current && fileInputRef.current.click()} 
-                      className="no-print"
-                      style={{ width: "100%", background: T.surface2, color: T.text, border: `1px solid ${T.border}`, borderRadius: 10, padding: "9px 0", fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, cursor: "pointer" }}>
+                    <button onClick={() => fileInputRef.current && fileInputRef.current.click()} className="no-print" style={{ width: "100%", background: T.surface2, color: T.text, border: `1px solid ${T.border}`, borderRadius: 10, padding: "9px 0", fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, cursor: "pointer" }}>
                       <Icon name="plus" size={14} /> Fotoğraf Ekle
                     </button>
                   </div>
                 ) : (
-                  <button 
-                    onClick={() => fileInputRef.current && fileInputRef.current.click()} 
-                    className="no-print"
-                    style={{ width: "100%", background: T.surface2, color: T.dim, border: `1px dashed ${T.border}`, borderRadius: 12, padding: "20px 0", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                  <button onClick={() => fileInputRef.current && fileInputRef.current.click()} className="no-print" style={{ width: "100%", background: T.surface2, color: T.dim, border: `1px dashed ${T.border}`, borderRadius: 12, padding: "20px 0", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, cursor: "pointer" }}>
                     <Icon name="camera" size={24} color={T.accent} />
                     <span style={{ fontSize: 13.5, fontWeight: 600, color: T.text }}>{monthLabel} İçin Fotoğraf/Fiş Yükle</span>
                     <span style={{ fontSize: 11.5, color: T.dim2 }}>Birden fazla seçebilirsiniz: puantaj cetveli, imza şablonu veya fiş görselleri</span>
@@ -1362,10 +1398,10 @@
                   const projName = v.project || settings.activeProject || "Genel Proje";
                   const pSet = getProjectSettings(projName, settings);
                   const raw = totalHoursOf(v.ranges);
-                  
+
                   let tPay = 0;
-                  if (v.includeTransportGo) tPay += v.transportGoVal ?? pSet.transportGo;
-                  if (v.includeTransportReturn) tPay += v.transportReturnVal ?? pSet.transportReturn;
+                  if (v.includeTransportGo) tPay += toNum(v.transportGoVal ?? pSet.transportGo, 0);
+                  if (v.includeTransportReturn) tPay += toNum(v.transportReturnVal ?? pSet.transportReturn, 0);
 
                   const p = payOf(raw, v.holiday, pSet, tPay, k);
                   const day = Number(k.slice(-2));
@@ -1384,40 +1420,6 @@
                 })}
               </div>
             </div>
-
-            {reportMode === "report" && (
-              <div style={{ padding: "18px 16px 0" }}>
-                <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, marginBottom: 8, paddingLeft: 2 }}>GÜNLÜK NOTLAR VE FOTOĞRAFLAR</div>
-                {monthEntries.filter(([, v]) => (v.note && v.note.trim()) || (v.photos && v.photos.length > 0)).length === 0 ? (
-                  <div style={{ color: T.dim, fontSize: 13.5, padding: "10px 4px 20px" }}>Bu ay için not veya fotoğraf eklenen gün bulunmuyor.</div>
-                ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingBottom: 10 }}>
-                    {monthEntries
-                      .filter(([, v]) => (v.note && v.note.trim()) || (v.photos && v.photos.length > 0))
-                      .map(([k, v]) => {
-                        const [yy, mm, dd] = k.split("-").map(Number);
-                        const dObj = new Date(yy, mm - 1, dd);
-                        const niceDate = `${dd} ${MONTHS[mm - 1]} ${yy}, ${dObj.toLocaleDateString("tr-TR", { weekday: "long" })}`;
-                        return (
-                          <div key={k} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: "12px 14px" }}>
-                            <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 6 }}>{niceDate}</div>
-                            {v.note && v.note.trim() && (
-                              <div style={{ fontSize: 13, color: T.dim, whiteSpace: "pre-wrap", marginBottom: v.photos && v.photos.length > 0 ? 10 : 0 }}>{v.note}</div>
-                            )}
-                            {v.photos && v.photos.length > 0 && (
-                              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6 }}>
-                                {v.photos.map((p, idx) => (
-                                  <img key={idx} src={p} alt={`${niceDate} fotoğraf ${idx + 1}`} style={{ width: "100%", height: 120, objectFit: "cover", borderRadius: 10, border: `1px solid ${T.border}` }} />
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         </div>
       );
@@ -1433,43 +1435,91 @@
     }
 
     /* ---------------- Settings tab ---------------- */
+    const makeNumDrafts = (ps) => ({
+      dailyWage: String(ps.dailyWage ?? ""),
+      dailyBreakHours: String(ps.dailyBreakHours ?? ""),
+      otMultiplier: String(ps.otMultiplier ?? ""),
+      saturdayMultiplier: String(ps.saturdayMultiplier ?? ""),
+      saturdayOvertimeMultiplier: String(ps.saturdayOvertimeMultiplier ?? ""),
+      holidayMultiplier: String(ps.holidayMultiplier ?? ""),
+      holidayOvertimeMultiplier: String(ps.holidayOvertimeMultiplier ?? ""),
+      transportGo: String(ps.transportGo ?? ""),
+      transportReturn: String(ps.transportReturn ?? ""),
+    });
+
     const SettingsTab = React.forwardRef(({ T, settings, onSaveSettings, setIsDirty, isDirty, themeMode, setThemeMode }, ref) => {
       const [local, setLocal] = useState(settings);
       const [newProj, setNewProj] = useState("");
+      const [editingProj, setEditingProj] = useState(null);
+      const [editingProjName, setEditingProjName] = useState("");
+      const [deleteTarget, setDeleteTarget] = useState(null);
 
+      const activeProjName = local.activeProject || local.projects?.[0] || "Genel Proje";
+      const pSettings = getProjectSettings(activeProjName, local);
+      const [numDrafts, setNumDrafts] = useState(() => makeNumDrafts(pSettings));
 
       useEffect(() => {
         setLocal(settings);
       }, [settings]);
 
-      const activeProjName = local.activeProject || local.projects?.[0] || "Genel Proje";
-      const pSettings = getProjectSettings(activeProjName, local);
+      useEffect(() => {
+        const curName = local.activeProject || local.projects?.[0] || "Genel Proje";
+        setNumDrafts(makeNumDrafts(getProjectSettings(curName, local)));
+      }, [local.activeProject, local.projects]);
+
+      const buildCommittedSettings = (base, drafts = numDrafts) => {
+        const projName = base.activeProject || base.projects?.[0] || "Genel Proje";
+        const currentP = getProjectSettings(projName, base);
+        const updatedP = {
+          ...currentP,
+          dailyWage: toNum(drafts.dailyWage, 0),
+          dailyBreakHours: toNum(drafts.dailyBreakHours, 0),
+          otMultiplier: toNum(drafts.otMultiplier, 1),
+          saturdayMultiplier: toNum(drafts.saturdayMultiplier, 1),
+          saturdayOvertimeMultiplier: toNum(drafts.saturdayOvertimeMultiplier, 1),
+          holidayMultiplier: toNum(drafts.holidayMultiplier, 1),
+          holidayOvertimeMultiplier: toNum(drafts.holidayOvertimeMultiplier, 1),
+          transportGo: toNum(drafts.transportGo, 0),
+          transportReturn: toNum(drafts.transportReturn, 0),
+        };
+        return {
+          ...base,
+          projectSettings: {
+            ...(base.projectSettings || {}),
+            [projName]: updatedP
+          }
+        };
+      };
 
       const commit = (patch) => {
         setLocal((prev) => ({ ...prev, ...patch }));
         setIsDirty(true);
       };
 
-      const commitProjectSetting = (patch) => {
+      const commitTimeField = (field, val) => {
         setLocal((prev) => {
           const currentP = getProjectSettings(activeProjName, prev);
-          const updatedP = { ...currentP, ...patch };
           return {
             ...prev,
             projectSettings: {
               ...(prev.projectSettings || {}),
-              [activeProjName]: updatedP
+              [activeProjName]: { ...currentP, [field]: val }
             }
           };
         });
         setIsDirty(true);
       };
 
-      const handleSave = () => {
-        onSaveSettings(local);
+      const handleNumChange = (field, val) => {
+        setNumDrafts(prev => ({ ...prev, [field]: val }));
+        setIsDirty(true);
       };
 
-
+      const handleSave = () => {
+        const finalSettings = buildCommittedSettings(local, numDrafts);
+        setLocal(finalSettings);
+        onSaveSettings(finalSettings);
+      };
 
       React.useImperativeHandle(ref, () => ({
         doSave: () => handleSave()
@@ -1480,29 +1530,81 @@
         const name = newProj.trim();
         const list = local.projects || [];
         if (!list.includes(name)) {
+          const currentCommitted = buildCommittedSettings(local, numDrafts);
           const nextProjects = [...list, name];
           const nextPSettings = {
-            ...(local.projectSettings || {}),
+            ...(currentCommitted.projectSettings || {}),
             [name]: { ...DEFAULT_PROJECT_ITEM }
           };
-          commit({ projects: nextProjects, projectSettings: nextPSettings, activeProject: name });
+          setLocal({ ...currentCommitted, projects: nextProjects, projectSettings: nextPSettings, activeProject: name });
+          setIsDirty(true);
         }
         setNewProj("");
       };
 
-      const removeProject = (pName) => {
-        if ((local.projects || []).length <= 1) return;
-        const list = (local.projects || []).filter((p) => p !== pName);
-        const nextActive = local.activeProject === pName ? list[0] : local.activeProject;
-        commit({ projects: list, activeProject: nextActive });
+      const startRenameProject = (pName, e) => {
+        e.stopPropagation();
+        setEditingProj(pName);
+        setEditingProjName(pName);
+      };
+
+      const confirmRenameProject = (oldName) => {
+        const trimmed = editingProjName.trim();
+        setEditingProj(null);
+        if (!trimmed || trimmed === oldName) return;
+        const list = local.projects || [];
+        if (list.includes(trimmed)) {
+          alert("Bu isimde zaten bir proje var.");
+          return;
+        }
+        const currentCommitted = buildCommittedSettings(local, numDrafts);
+        const nextProjects = list.map(p => (p === oldName ? trimmed : p));
+        const nextPSettings = { ...(currentCommitted.projectSettings || {}) };
+        nextPSettings[trimmed] = nextPSettings[oldName] || { ...DEFAULT_PROJECT_ITEM };
+        if (oldName !== trimmed) delete nextPSettings[oldName];
+        const nextActive = currentCommitted.activeProject === oldName ? trimmed : currentCommitted.activeProject;
+        setLocal({ ...currentCommitted, projects: nextProjects, projectSettings: nextPSettings, activeProject: nextActive });
+        setIsDirty(true);
+      };
+
+      const confirmDeleteProject = async () => {
+        const pName = deleteTarget;
+        setDeleteTarget(null);
+        if (!pName || (local.projects || []).length <= 1) return;
+        const currentCommitted = buildCommittedSettings(local, numDrafts);
+        const list = (currentCommitted.projects || []).filter((p) => p !== pName);
+        const nextPSettings = { ...(currentCommitted.projectSettings || {}) };
+        delete nextPSettings[pName];
+        const nextActive = currentCommitted.activeProject === pName ? list[0] : currentCommitted.activeProject;
+        const updatedSettings = { ...currentCommitted, projects: list, projectSettings: nextPSettings, activeProject: nextActive };
+
+        if (firebaseDb && firebaseAuth?.currentUser) {
+          try {
+            const snap = await userRoot(firebaseAuth.currentUser.uid).collection("entries").get();
+            await Promise.all(
+              snap.docs
+                .filter(doc => (doc.data()?.project || "") === pName)
+                .map(doc => doc.ref.delete())
+            );
+          } catch (err) {
+            console.error("Projeye ait gün kayıtları silinemedi:", err);
+          }
+        }
+
+        setLocal(updatedSettings);
+        onSaveSettings(updatedSettings);
       };
 
       const switchActiveProject = (pName) => {
-        commit({ activeProject: pName });
+        const currentCommitted = buildCommittedSettings(local, numDrafts);
+        setLocal({ ...currentCommitted, activeProject: pName });
+        setIsDirty(true);
       };
 
-      const standardNet = Math.max(rangeHours(pSettings.standardStart, pSettings.standardEnd) - pSettings.dailyBreakHours, 0.01);
-      const hourlyRate = pSettings.dailyWage / standardNet;
+      const liveDailyWage = toNum(numDrafts.dailyWage, 0);
+      const liveBreak = toNum(numDrafts.dailyBreakHours, 0);
+      const standardNet = Math.max(rangeHours(pSettings.standardStart, pSettings.standardEnd) - liveBreak, 0.01);
+      const hourlyRate = liveDailyWage / standardNet;
 
       return (
         <div style={{ padding: "18px 16px 40px" }}>
@@ -1517,7 +1619,7 @@
                 <button key={id} onClick={() => setThemeMode(id)}
                   style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 7, padding: "11px 0", borderRadius: 12, cursor: "pointer",
                     background: active ? T.accent : T.surface2, color: active ? T.accentText : T.text, border: `1px solid ${active ? T.accent : T.border}`, fontWeight: 600, fontSize: 13.5 }}>
-                  <Icon name="icon" size={15} color={active ? T.accentText : T.text} /> {label}
+                  <Icon name={icon} size={15} color={active ? T.accentText : T.text} /> {label}
                 </button>
               );
             })}
@@ -1532,11 +1634,30 @@
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {(local.projects || []).map((p) => {
                 const isActive = p === activeProjName;
+                if (editingProj === p) {
+                  return (
+                    <div key={p} style={{ display: "flex", alignItems: "center", gap: 4, background: T.surface2, border: `1px solid ${T.accent}`, borderRadius: 14, padding: "4px 8px" }}>
+                      <input
+                        type="text"
+                        value={editingProjName}
+                        onChange={(e) => setEditingProjName(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") confirmRenameProject(p); }}
+                        style={{ padding: "5px 8px", fontSize: 13, width: 130 }}
+                        autoFocus
+                      />
+                      <button onClick={() => confirmRenameProject(p)} style={{ background: T.accent, color: T.accentText, border: "none", borderRadius: 8, padding: "5px 8px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Tamam</button>
+                      <button onClick={() => setEditingProj(null)} style={{ background: "none", border: "none", color: T.dim, cursor: "pointer", padding: 3 }}>×</button>
+                    </div>
+                  );
+                }
                 return (
-                  <div key={p} onClick={() => switchActiveProject(p)} style={{ background: isActive ? T.accent : T.surface2, color: isActive ? T.accentText : T.text, border: `1px solid ${isActive ? T.accent : T.border}`, borderRadius: 20, padding: "6px 14px", fontSize: 13, display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontWeight: isActive ? 700 : 400 }}>
+                  <div key={p} onClick={() => switchActiveProject(p)} style={{ background: isActive ? T.accent : T.surface2, color: isActive ? T.accentText : T.text, border: `1px solid ${isActive ? T.accent : T.border}`, borderRadius: 20, padding: "6px 12px", fontSize: 13, display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontWeight: isActive ? 700 : 400 }}>
                     <span>{p}</span>
+                    <button onClick={(e) => startRenameProject(p, e)} title="Adını değiştir" style={{ background: "none", border: "none", color: isActive ? T.accentText : T.dim, cursor: "pointer", display: "flex", padding: 2 }}>
+                      <Icon name="pencil" size={12} color={isActive ? T.accentText : T.dim} />
+                    </button>
                     {(local.projects || []).length > 1 && (
-                      <button onClick={(e) => { e.stopPropagation(); removeProject(p); }} style={{ background: "none", border: "none", color: isActive ? T.accentText : T.danger, cursor: "pointer", display: "flex", padding: 2 }}>
+                      <button onClick={(e) => { e.stopPropagation(); setDeleteTarget(p); }} title="Projeyi sil" style={{ background: "none", border: "none", color: isActive ? T.accentText : T.danger, cursor: "pointer", display: "flex", padding: 2 }}>
                         <Icon name="x" size={13} color={isActive ? T.accentText : T.danger} />
                       </button>
                     )}
@@ -1552,39 +1673,39 @@
             </div>
 
             <Field T={T} label="Günlük yevmiye (₺)" hint="Bu projede net mesai için kazanılan tutar">
-              <input type="number" value={pSettings.dailyWage} onChange={(e) => commitProjectSetting({ dailyWage: Number(e.target.value) })} style={{ width: "100%" }} />
+              <input type="text" inputMode="decimal" value={numDrafts.dailyWage} onChange={(e) => handleNumChange("dailyWage", e.target.value)} style={{ width: "100%" }} />
             </Field>
 
             <Field T={T} label="Standart mesai saatleri" hint="Varsayılan başlangıç ve bitiş">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <input type="time" value={pSettings.standardStart} onChange={(e) => commitProjectSetting({ standardStart: e.target.value })} style={{ flex: 1 }} />
+                <input type="time" value={pSettings.standardStart} onChange={(e) => commitTimeField("standardStart", e.target.value)} style={{ flex: 1 }} />
                 <span style={{ color: T.dim2 }}>–</span>
-                <input type="time" value={pSettings.standardEnd} onChange={(e) => commitProjectSetting({ standardEnd: e.target.value })} style={{ flex: 1 }} />
+                <input type="time" value={pSettings.standardEnd} onChange={(e) => commitTimeField("standardEnd", e.target.value)} style={{ flex: 1 }} />
               </div>
             </Field>
 
             <Field T={T} label="Günlük mola saati" hint="Toplam çalışma süresinden düşülür">
-              <input type="number" step="0.25" min="0" value={pSettings.dailyBreakHours} onChange={(e) => commitProjectSetting({ dailyBreakHours: Number(e.target.value) })} style={{ width: "100%" }} />
+              <input type="text" inputMode="decimal" value={numDrafts.dailyBreakHours} onChange={(e) => handleNumChange("dailyBreakHours", e.target.value)} style={{ width: "100%" }} />
             </Field>
 
             <Field T={T} label="Fazla mesai çarpanı" hint="Standart saati aşan mesaiye uygulanır (örn. 1.5)">
-              <input type="number" step="0.1" value={pSettings.otMultiplier} onChange={(e) => commitProjectSetting({ otMultiplier: Number(e.target.value) })} style={{ width: "100%" }} />
+              <input type="text" inputMode="decimal" value={numDrafts.otMultiplier} onChange={(e) => handleNumChange("otMultiplier", e.target.value)} style={{ width: "100%" }} />
             </Field>
 
             <Field T={T} label="Cumartesi mesai çarpanı" hint="Cumartesi normal çalışma saatlerine uygulanır (örn. 1.5)">
-              <input type="number" step="0.1" value={pSettings.saturdayMultiplier} onChange={(e) => commitProjectSetting({ saturdayMultiplier: Number(e.target.value) })} style={{ width: "100%" }} />
+              <input type="text" inputMode="decimal" value={numDrafts.saturdayMultiplier} onChange={(e) => handleNumChange("saturdayMultiplier", e.target.value)} style={{ width: "100%" }} />
             </Field>
 
             <Field T={T} label="Cumartesi fazla mesai çarpanı" hint="Cumartesi standart çalışma süresini aşan ek saatlere uygulanır (örn. 2)">
-              <input type="number" step="0.1" value={pSettings.saturdayOvertimeMultiplier} onChange={(e) => commitProjectSetting({ saturdayOvertimeMultiplier: Number(e.target.value) })} style={{ width: "100%" }} />
+              <input type="text" inputMode="decimal" value={numDrafts.saturdayOvertimeMultiplier} onChange={(e) => handleNumChange("saturdayOvertimeMultiplier", e.target.value)} style={{ width: "100%" }} />
             </Field>
 
             <Field T={T} label="Resmi tatil / hafta tatili çarpanı" hint="Pazar ve işaretlenen resmi tatil günlerinin normal çalışma saatlerine uygulanır (örn. 2)">
-              <input type="number" step="0.1" value={pSettings.holidayMultiplier} onChange={(e) => commitProjectSetting({ holidayMultiplier: Number(e.target.value) })} style={{ width: "100%" }} />
+              <input type="text" inputMode="decimal" value={numDrafts.holidayMultiplier} onChange={(e) => handleNumChange("holidayMultiplier", e.target.value)} style={{ width: "100%" }} />
             </Field>
 
             <Field T={T} label="Resmi tatil / hafta tatili fazla mesai çarpanı" hint="Pazar ve işaretlenen resmi tatil günlerinde standart süreyi aşan ek saatlere uygulanır (örn. 3)">
-              <input type="number" step="0.1" value={pSettings.holidayOvertimeMultiplier} onChange={(e) => commitProjectSetting({ holidayOvertimeMultiplier: Number(e.target.value) })} style={{ width: "100%" }} />
+              <input type="text" inputMode="decimal" value={numDrafts.holidayOvertimeMultiplier} onChange={(e) => handleNumChange("holidayOvertimeMultiplier", e.target.value)} style={{ width: "100%" }} />
             </Field>
 
             <hr style={{ borderColor: T.border, margin: "16px 0", opacity: 0.5 }} />
@@ -1592,11 +1713,11 @@
             <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, textTransform: "uppercase", marginBottom: 10 }}>Yol Ücreti Ayarları</div>
 
             <Field T={T} label="Gidiş Yol Ücreti (₺)" hint="Günlük gidiş için varsayılan yol parası">
-              <input type="number" value={pSettings.transportGo} onChange={(e) => commitProjectSetting({ transportGo: Number(e.target.value) })} style={{ width: "100%" }} />
+              <input type="text" inputMode="decimal" value={numDrafts.transportGo} onChange={(e) => handleNumChange("transportGo", e.target.value)} style={{ width: "100%" }} />
             </Field>
 
             <Field T={T} label="Geliş Yol Ücreti (₺)" hint="Günlük dönüş için varsayılan yol parası">
-              <input type="number" value={pSettings.transportReturn} onChange={(e) => commitProjectSetting({ transportReturn: Number(e.target.value) })} style={{ width: "100%" }} />
+              <input type="text" inputMode="decimal" value={numDrafts.transportReturn} onChange={(e) => handleNumChange("transportReturn", e.target.value)} style={{ width: "100%" }} />
             </Field>
           </div>
 
@@ -1614,6 +1735,25 @@
           <button onClick={handleSave} style={{ width: "100%", background: isDirty ? T.accent : T.surface3, color: isDirty ? T.accentText : T.dim, border: "none", borderRadius: 14, padding: "14px 0", fontSize: 15, fontWeight: 700, cursor: isDirty ? "pointer" : "default", transition: "all .2s ease" }}>
             {isDirty ? "Ayarları Kaydet" : "Ayarlar Güncel"}
           </button>
+
+          {deleteTarget && (
+            <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 120, padding: 20 }}>
+              <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 18, padding: 20, width: "100%", maxWidth: 360, boxShadow: T.shadow }}>
+                <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>"{deleteTarget}" Silinsin mi?</div>
+                <div style={{ fontSize: 13, color: T.dim, lineHeight: 1.5, marginBottom: 18 }}>
+                  Bu projeyi silmek istediğinize emin misiniz? <b>"{deleteTarget}"</b> başlığıyla giriş yaptığınız tüm gün kayıtları da kalıcı olarak silinecektir.
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button onClick={confirmDeleteProject} style={{ flex: 1, background: T.danger, color: "#fff", border: "none", borderRadius: 10, padding: "11px 0", fontSize: 13.5, fontWeight: 700, cursor: "pointer" }}>
+                    Evet, Sil
+                  </button>
+                  <button onClick={() => setDeleteTarget(null)} style={{ flex: 1, background: T.surface2, color: T.text, border: `1px solid ${T.border}`, borderRadius: 10, padding: "11px 0", fontSize: 13.5, fontWeight: 600, cursor: "pointer" }}>
+                    Vazgeç
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       );
     });
@@ -1628,7 +1768,6 @@
       );
     }
 
-    /* ---------------- Bottom sheet shell ---------------- */
     function SheetShell({ T, onClose, eyebrow, title, children }) {
       return (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "flex-end", zIndex: 50 }} onClick={onClose}>
@@ -1649,7 +1788,6 @@
       );
     }
 
-    /* ---------------- Profile sheet ---------------- */
     function ProfileSheet({ T, profile, onClose, onSave }) {
       const [firstName, setFirstName] = useState(profile.firstName || "");
       const [lastName, setLastName] = useState(profile.lastName || "");
@@ -1670,7 +1808,6 @@
       );
     }
 
-    /* ---------------- Custom Toggle ---------------- */
     function Toggle({ T, checked, onChange }) {
       return (
         <button onClick={onChange} style={{ width: 46, height: 27, borderRadius: 999, position: "relative", cursor: "pointer", border: "none", background: checked ? T.accent : T.surface3, flexShrink: 0 }}>
@@ -1688,7 +1825,6 @@
       );
     }
 
-    /* ---------------- Day sheet ---------------- */
     function DaySheet({ T, dateKey, entry, settings, onClose, onSave }) {
       const [worked, setWorked] = useState(entry?.worked ?? false);
       const [project, setProject] = useState(entry?.project || settings.activeProject || settings.projects?.[0] || "Genel Proje");
@@ -1702,10 +1838,10 @@
       const [holiday, setHoliday] = useState(entry?.holiday ?? false);
 
       const [includeTransportGo, setIncludeTransportGo] = useState(entry?.includeTransportGo ?? true);
-      const [transportGoVal, setTransportGoVal] = useState(entry?.transportGoVal ?? pSet.transportGo);
+      const [transportGoVal, setTransportGoVal] = useState(String(entry?.transportGoVal ?? pSet.transportGo));
 
       const [includeTransportReturn, setIncludeTransportReturn] = useState(entry?.includeTransportReturn ?? true);
-      const [transportReturnVal, setTransportReturnVal] = useState(entry?.transportReturnVal ?? pSet.transportReturn);
+      const [transportReturnVal, setTransportReturnVal] = useState(String(entry?.transportReturnVal ?? pSet.transportReturn));
 
       const [note, setNote] = useState(entry?.note || "");
       const [photos, setPhotos] = useState(entry?.photos || []);
@@ -1741,8 +1877,8 @@
       const niceDate = `${d} ${MONTHS[m - 1]} ${y}, ${dateObj.toLocaleDateString("tr-TR", { weekday: "long" })}`;
 
       let currentTransportPay = 0;
-      if (includeTransportGo) currentTransportPay += Number(transportGoVal || 0);
-      if (includeTransportReturn) currentTransportPay += Number(transportReturnVal || 0);
+      if (includeTransportGo) currentTransportPay += toNum(transportGoVal, 0);
+      if (includeTransportReturn) currentTransportPay += toNum(transportReturnVal, 0);
 
       const rawHours = totalHoursOf(worked ? ranges : []);
       const p = payOf(rawHours, holiday, pSet, currentTransportPay, dateKey);
@@ -1757,18 +1893,18 @@
         setProject(pName);
         const newPSet = getProjectSettings(pName, settings);
         setRanges([{ start: newPSet.standardStart, end: newPSet.standardEnd }]);
-        setTransportGoVal(newPSet.transportGo);
-        setTransportReturnVal(newPSet.transportReturn);
+        setTransportGoVal(String(newPSet.transportGo));
+        setTransportReturnVal(String(newPSet.transportReturn));
       };
 
       const updateRange = (i, field, val) => setRanges((rs) => rs.map((r, idx) => (idx === i ? { ...r, [field]: val } : r)));
       const removeRange = (i) => setRanges((rs) => rs.filter((_, idx) => idx !== i));
       const addRange = () => setRanges((rs) => [...rs, { start: pSet.standardEnd, end: "20:00" }]);
-      
+
       const save = () => onSave({
         worked, ranges, holiday, project,
-        includeTransportGo, transportGoVal: Number(transportGoVal),
-        includeTransportReturn, transportReturnVal: Number(transportReturnVal),
+        includeTransportGo, transportGoVal: toNum(transportGoVal, 0),
+        includeTransportReturn, transportReturnVal: toNum(transportReturnVal, 0),
         note, photos
       });
 
@@ -1779,7 +1915,7 @@
           {worked && (
             <>
               <Row T={T} label="Resmi tatil / hafta tatili"><Toggle T={T} checked={holiday} onChange={() => setHoliday((h) => !h)} /></Row>
-              
+
               <div style={{ padding: "10px 0", borderBottom: `1px solid ${T.border}` }}>
                 <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Proje Seçimi</div>
                 <select value={project} onChange={(e) => handleProjectChange(e.target.value)} style={{ width: "100%" }}>
@@ -1810,14 +1946,14 @@
 
               <div style={{ marginTop: 16, borderTop: `1px solid ${T.border}`, paddingTop: 12 }}>
                 <div style={{ fontSize: 12, color: T.dim2, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 10 }}>Yol Ücreti</div>
-                
+
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <Toggle T={T} checked={includeTransportGo} onChange={() => setIncludeTransportGo(!includeTransportGo)} />
                     <span style={{ fontSize: 13.5, fontWeight: 600 }}>Gidiş Yol Ücreti</span>
                   </div>
                   {includeTransportGo && (
-                    <input type="number" value={transportGoVal} onChange={(e) => setTransportGoVal(e.target.value)} style={{ width: 80, padding: "6px 8px", textAlign: "right" }} />
+                    <input type="text" inputMode="decimal" value={transportGoVal} onChange={(e) => setTransportGoVal(e.target.value)} style={{ width: 88, padding: "6px 8px", textAlign: "right" }} />
                   )}
                 </div>
 
@@ -1827,7 +1963,7 @@
                     <span style={{ fontSize: 13.5, fontWeight: 600 }}>Geliş Yol Ücreti</span>
                   </div>
                   {includeTransportReturn && (
-                    <input type="number" value={transportReturnVal} onChange={(e) => setTransportReturnVal(e.target.value)} style={{ width: 80, padding: "6px 8px", textAlign: "right" }} />
+                    <input type="text" inputMode="decimal" value={transportReturnVal} onChange={(e) => setTransportReturnVal(e.target.value)} style={{ width: 88, padding: "6px 8px", textAlign: "right" }} />
                   )}
                 </div>
               </div>
@@ -1847,14 +1983,7 @@
                   }}
                 />
 
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  ref={dayPhotoInputRef}
-                  onChange={handleDayPhotoUpload}
-                  style={{ display: "none" }}
-                />
+                <input type="file" accept="image/*" multiple ref={dayPhotoInputRef} onChange={handleDayPhotoUpload} style={{ display: "none" }} />
 
                 {photos.length > 0 && (
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, marginBottom: 10 }}>
@@ -1883,36 +2012,6 @@
                   <span>Net Saat ({pSet.dailyBreakHours}s Mola):</span>
                   <span className="mono" style={{ color: T.text, fontWeight: 600 }}>{fmtHours(p.netHours)}</span>
                 </div>
-                {p.isSaturday && !p.isHoliday && (
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.ot, marginBottom: 4 }}>
-                    <span>Cumartesi mesai çarpanı ({pSet.saturdayMultiplier}x):</span>
-                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.normalHours)}</span>
-                  </div>
-                )}
-                {p.isSaturday && !p.isHoliday && p.otHours > 0 && (
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.ot, marginBottom: 4 }}>
-                    <span>Cumartesi fazla mesai ({pSet.saturdayOvertimeMultiplier}x):</span>
-                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.otHours)}</span>
-                  </div>
-                )}
-                {p.isHoliday && (
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.holiday, marginBottom: 4 }}>
-                    <span>Resmi tatil / hafta tatili ({pSet.holidayMultiplier}x):</span>
-                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.normalHours)}</span>
-                  </div>
-                )}
-                {p.isHoliday && p.otHours > 0 && (
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.holiday, marginBottom: 4 }}>
-                    <span>Tatil günü fazla mesai ({pSet.holidayOvertimeMultiplier}x):</span>
-                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.otHours)}</span>
-                  </div>
-                )}
-                {!p.isSaturday && !p.isHoliday && p.otHours > 0 && (
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.ot, marginBottom: 4 }}>
-                    <span>Fazla Mesai ({pSet.otMultiplier}x):</span>
-                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.otHours)}</span>
-                  </div>
-                )}
                 {currentTransportPay > 0 && (
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.normal, marginBottom: 4 }}>
                     <span>Toplam Yol Ücreti:</span>
