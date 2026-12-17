@@ -95,6 +95,13 @@
       return Number.isFinite(n) ? n : fallback;
     };
 
+    function formatBirthDate(iso) {
+      if (!iso || !String(iso).includes("-")) return "";
+      const [y, m, d] = String(iso).split("-");
+      if (!y || !m || !d) return iso;
+      return `${d}.${m}.${y}`;
+    }
+
     function rangeHours(start, end) {
       if (!start || !end) return 0;
       const [sh, sm] = start.split(":").map(Number);
@@ -186,7 +193,17 @@
         "Atölye": { ...DEFAULT_PROJECT_ITEM, dailyWage: 900 }
       }
     };
-    const DEFAULT_PROFILE = { firstName: "", lastName: "" };
+
+    const DEFAULT_PROFILE = {
+      firstName: "",
+      lastName: "",
+      birthDate: "",
+      profession: "",
+      phone: "",
+      bloodType: "",
+      bio: "",
+      photoURL: ""
+    };
 
     const userRoot = (uid) => firebaseDb.collection("users").doc(uid);
 
@@ -436,6 +453,28 @@
         if (removed && removed.storagePath) await deleteStoragePath(removed.storagePath);
       };
 
+      const handleSaveProfile = async (nextProfile) => {
+        let prepared = { ...nextProfile };
+        try {
+          if (prepared.photoURL && String(prepared.photoURL).startsWith("data:")) {
+            prepared.photoURL = await uploadDataUrl(user, prepared.photoURL, `profile/avatar_${Date.now()}.jpg`);
+          }
+          setProfile(prepared);
+          await saveMeta(user, { profile: prepared });
+          const fullName = `${prepared.firstName || ""} ${prepared.lastName || ""}`.trim();
+          if (user && firebaseDb) {
+            await userRoot(user.uid).set({
+              ...(fullName ? { displayName: fullName } : {}),
+              photoURL: prepared.photoURL || user.photoURL || ""
+            }, { merge: true });
+          }
+          setProfileOpen(false);
+        } catch (err) {
+          console.error(err);
+          alert("Profil bilgileri kaydedilemedi.");
+        }
+      };
+
       const grid = useMemo(() => {
         const { y, m } = cursor;
         const firstDay = new Date(y, m, 1);
@@ -519,22 +558,26 @@
       }
 
       return (
-        <div style={{ background: T.bg, color: T.text, height: "100dvh", minHeight: "100svh", display: "flex", flexDirection: "column", overflow: "hidden", fontFamily: "-apple-system, system-ui, sans-serif", transition: "background .2s ease, color .2s ease" }}>
+        <div className="app-shell" style={{ background: T.bg, color: T.text, height: "100dvh", minHeight: "100svh", display: "flex", flexDirection: "column", overflow: "hidden", fontFamily: "-apple-system, system-ui, sans-serif", transition: "background .2s ease, color .2s ease" }}>
           <style>{`
             * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
             .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
             .scrollarea { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: 16px; }
             .scrollarea::-webkit-scrollbar { display: none; }
-            input[type="time"], input[type="number"], input[type="text"], input[type="password"], select {
+            .page-container { width: 100%; max-width: 1140px; margin: 0 auto; }
+            input[type="time"], input[type="number"], input[type="text"], input[type="date"], input[type="tel"], input[type="password"], select, textarea {
               background: ${T.surface3}; color: ${T.text}; border: 1px solid ${T.border};
               border-radius: 10px; padding: 9px 11px; font-size: 15px; font-family: inherit; outline: none;
             }
-            input:focus, select:focus { border-color: ${T.accent}; }
-            input[type="time"]::-webkit-calendar-picker-indicator { filter: ${T.mode === "dark" ? "invert(0.75)" : "none"}; }
-            .tabbtn { transition: color .15s ease; }
+            input:focus, select:focus, textarea:focus { border-color: ${T.accent}; }
+            input[type="time"]::-webkit-calendar-picker-indicator,
+            input[type="date"]::-webkit-calendar-picker-indicator { filter: ${T.mode === "dark" ? "invert(0.75)" : "none"}; }
+            .tabbtn { transition: all .15s ease; }
             .sheet { animation: slideUp .22s ease; }
             @keyframes slideUp { from { transform: translateY(16px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
             button { font-family: inherit; }
+
+            .desktop-sidebar { display: none; }
             .bottom-nav {
               flex-shrink: 0;
               border-top: 1px solid ${T.border};
@@ -544,57 +587,146 @@
               padding-right: max(0px, env(safe-area-inset-right));
               padding-bottom: max(10px, env(safe-area-inset-bottom));
             }
+            .sheet-backdrop {
+              position: fixed;
+              inset: 0;
+              background: rgba(0,0,0,0.55);
+              display: flex;
+              align-items: flex-end;
+              justify-content: center;
+              z-index: 60;
+            }
+            .sheet-box {
+              width: 100%;
+              max-height: 90%;
+              overflow-y: auto;
+              background: ${T.surface};
+              border-top-left-radius: 22px;
+              border-top-right-radius: 22px;
+              border-top: 1px solid ${T.border};
+              padding: 10px 18px 22px;
+            }
+            .profile-grid-2 {
+              display: grid;
+              grid-template-columns: 1fr 1fr;
+              gap: 10px;
+            }
+
+            /* Masaüstü / Windows Yan Yana Düzen (900px ve üzeri) */
+            @media (min-width: 900px) {
+              .app-shell { flex-direction: row !important; }
+              .bottom-nav { display: none !important; }
+              .mobile-top-actions { display: none !important; }
+              .desktop-sidebar {
+                display: flex;
+                flex-direction: column;
+                width: 245px;
+                flex-shrink: 0;
+                background: ${T.surface};
+                border-right: 1px solid ${T.border};
+                padding: 22px 14px;
+                gap: 6px;
+              }
+              .scrollarea { padding: 14px 28px 36px; }
+              .home-grid {
+                display: grid;
+                grid-template-columns: 1.2fr 1fr;
+                gap: 18px;
+                align-items: stretch;
+              }
+              .summary-grid {
+                display: grid;
+                grid-template-columns: 1fr 1.25fr;
+                gap: 18px;
+                align-items: start;
+              }
+              .settings-grid {
+                display: grid;
+                grid-template-columns: 1fr 1.3fr;
+                gap: 18px;
+                align-items: start;
+              }
+              .admin-grid {
+                display: grid;
+                grid-template-columns: 340px 1fr;
+                gap: 18px;
+                align-items: start;
+              }
+              .calendar-wrap { max-width: 660px; margin: 0 auto; }
+              .sheet-backdrop { align-items: center; padding: 20px; }
+              .sheet-box {
+                max-width: 560px;
+                border-radius: 22px;
+                border: 1px solid ${T.border};
+                box-shadow: ${T.shadow};
+              }
+            }
           `}</style>
 
+          {/* Masaüstü Sol Kenar Menüsü */}
+          <DesktopSidebar
+            T={T}
+            tab={tab}
+            setTab={handleTabChange}
+            isAdmin={isAdmin}
+            themeMode={themeMode}
+            toggleTheme={toggleTheme}
+            unreadNotificationCount={unreadNotificationCount}
+            onOpenNotifications={handleOpenNotifications}
+            onLock={() => firebaseAuth && firebaseAuth.signOut()}
+          />
+
           <div className="scrollarea">
-            {tab === "home" && (
-              <HomeTab
-                T={T} themeMode={themeMode} toggleTheme={toggleTheme}
-                profile={profile} monthLabel={monthLabel} monthSummary={monthSummary}
-                onEditProfile={() => setProfileOpen(true)}
-                onGoCalendar={() => handleTabChange("calendar")}
-                onGoSummary={() => handleTabChange("summary")}
-                onOpenToday={() => setSelectedKey(todayKey())}
-                todayEntry={entries[todayKey()]}
-                onLock={() => firebaseAuth && firebaseAuth.signOut()}
-                unreadNotificationCount={unreadNotificationCount}
-                onOpenNotifications={handleOpenNotifications}
-              />
-            )}
-            {tab === "calendar" && (
-              <CalendarTab T={T} cursor={cursor} monthLabel={monthLabel} changeMonth={changeMonth} grid={grid} entries={entries} settings={settings} onSelect={setSelectedKey} />
-            )}
-            {tab === "summary" && (
-              <SummaryTab
-                T={T}
-                monthLabel={monthLabel}
-                changeMonth={changeMonth}
-                monthEntries={monthEntries}
-                monthSummary={monthSummary}
-                settings={settings}
-                onSelect={setSelectedKey}
-                profile={profile}
-                currentMonthKey={currentMonthKey}
-                photos={monthPhotos[currentMonthKey] || []}
-                onAddPhotos={(data) => handleAddMonthPhotos(currentMonthKey, data)}
-                onRemovePhoto={(idx) => handleRemoveMonthPhoto(currentMonthKey, idx)}
-              />
-            )}
-            {tab === "admin" && isAdmin && (
-              <AdminTab T={T} currentUser={user} />
-            )}
-            {tab === "settings" && (
-              <SettingsTab
-                ref={settingsRef}
-                T={T}
-                settings={settings}
-                onSaveSettings={async (s) => { setSettings(s); await saveMeta(user, { settings: s }); setIsDirty(false); }}
-                setIsDirty={setIsDirty}
-                isDirty={isDirty}
-                themeMode={themeMode}
-                setThemeMode={async (m) => { setThemeMode(m); await saveMeta(user, { theme: m }); }}
-              />
-            )}
+            <div className="page-container">
+              {tab === "home" && (
+                <HomeTab
+                  T={T} themeMode={themeMode} toggleTheme={toggleTheme}
+                  profile={profile} user={user} monthLabel={monthLabel} monthSummary={monthSummary}
+                  onEditProfile={() => setProfileOpen(true)}
+                  onGoCalendar={() => handleTabChange("calendar")}
+                  onGoSummary={() => handleTabChange("summary")}
+                  onOpenToday={() => setSelectedKey(todayKey())}
+                  todayEntry={entries[todayKey()]}
+                  onLock={() => firebaseAuth && firebaseAuth.signOut()}
+                  unreadNotificationCount={unreadNotificationCount}
+                  onOpenNotifications={handleOpenNotifications}
+                />
+              )}
+              {tab === "calendar" && (
+                <CalendarTab T={T} cursor={cursor} monthLabel={monthLabel} changeMonth={changeMonth} grid={grid} entries={entries} settings={settings} onSelect={setSelectedKey} />
+              )}
+              {tab === "summary" && (
+                <SummaryTab
+                  T={T}
+                  monthLabel={monthLabel}
+                  changeMonth={changeMonth}
+                  monthEntries={monthEntries}
+                  monthSummary={monthSummary}
+                  settings={settings}
+                  onSelect={setSelectedKey}
+                  profile={profile}
+                  currentMonthKey={currentMonthKey}
+                  photos={monthPhotos[currentMonthKey] || []}
+                  onAddPhotos={(data) => handleAddMonthPhotos(currentMonthKey, data)}
+                  onRemovePhoto={(idx) => handleRemoveMonthPhoto(currentMonthKey, idx)}
+                />
+              )}
+              {tab === "admin" && isAdmin && (
+                <AdminTab T={T} currentUser={user} />
+              )}
+              {tab === "settings" && (
+                <SettingsTab
+                  ref={settingsRef}
+                  T={T}
+                  settings={settings}
+                  onSaveSettings={async (s) => { setSettings(s); await saveMeta(user, { settings: s }); setIsDirty(false); }}
+                  setIsDirty={setIsDirty}
+                  isDirty={isDirty}
+                  themeMode={themeMode}
+                  setThemeMode={async (m) => { setThemeMode(m); await saveMeta(user, { theme: m }); }}
+                />
+              )}
+            </div>
           </div>
 
           {notificationsOpen && (
@@ -646,10 +778,81 @@
           )}
 
           {profileOpen && (
-            <ProfileSheet T={T} profile={profile} onClose={() => setProfileOpen(false)}
-              onSave={async (p) => { setProfile(p); await saveMeta(user, { profile: p }); setProfileOpen(false); }} />
+            <ProfileSheet
+              T={T}
+              profile={profile}
+              user={user}
+              onClose={() => setProfileOpen(false)}
+              onSave={handleSaveProfile}
+            />
           )}
         </div>
+      );
+    }
+
+    function DesktopSidebar({ T, tab, setTab, isAdmin, themeMode, toggleTheme, unreadNotificationCount, onOpenNotifications, onLock }) {
+      const items = [
+        { id: "home", label: "Ana Sayfa", icon: "home" },
+        { id: "calendar", label: "Takvim", icon: "calendar" },
+        { id: "summary", label: "Özet", icon: "bar-chart-3" },
+        { id: "settings", label: "Ayarlar", icon: "settings" },
+        ...(isAdmin ? [{ id: "admin", label: "Yönetim", icon: "shield-check" }] : []),
+      ];
+      return (
+        <aside className="no-print desktop-sidebar">
+          <div style={{ padding: "4px 10px 16px", borderBottom: `1px solid ${T.border}`, marginBottom: 8 }}>
+            <div style={{ fontSize: 11, letterSpacing: 1.3, color: T.accent, fontWeight: 800, textTransform: "uppercase" }}>Yevmiye Defteri</div>
+            <div style={{ fontSize: 12, color: T.dim, marginTop: 3 }}>Çalışma ve Puantaj Takibi</div>
+          </div>
+
+          {items.map(({ id, label, icon }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                onClick={() => setTab(id)}
+                className="tabbtn"
+                style={{
+                  width: "100%",
+                  border: "none",
+                  borderRadius: 12,
+                  padding: "11px 12px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 11,
+                  background: active ? T.accent : "transparent",
+                  color: active ? T.accentText : T.text,
+                  fontWeight: active ? 700 : 500,
+                  fontSize: 14,
+                  cursor: "pointer",
+                  textAlign: "left"
+                }}
+              >
+                <Icon name={icon} size={18} color={active ? T.accentText : T.dim} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+
+          <div style={{ marginTop: "auto", paddingTop: 12, borderTop: `1px solid ${T.border}`, display: "flex", flexDirection: "column", gap: 6 }}>
+            <button onClick={onOpenNotifications} style={{ width: "100%", border: `1px solid ${T.border}`, borderRadius: 11, padding: "9px 12px", background: T.surface2, color: T.text, display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", fontSize: 13 }}>
+              <span style={{ display: "flex", alignItems: "center", gap: 8 }}><Icon name="bell" size={16} color={T.text} /> Bildirimler</span>
+              {unreadNotificationCount > 0 && (
+                <span style={{ minWidth: 20, height: 20, padding: "0 6px", borderRadius: 999, background: "#e53945", color: "#fff", fontSize: 11, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  {unreadNotificationCount}
+                </span>
+              )}
+            </button>
+            <button onClick={toggleTheme} style={{ width: "100%", border: `1px solid ${T.border}`, borderRadius: 11, padding: "9px 12px", background: T.surface2, color: T.text, display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13 }}>
+              {themeMode === "light" ? <Icon name="moon" size={16} color={T.text} /> : <Icon name="sun" size={16} color={T.text} />}
+              <span>{themeMode === "light" ? "Koyu Tema" : "Açık Tema"}</span>
+            </button>
+            <button onClick={onLock} style={{ width: "100%", border: `1px solid ${T.border}`, borderRadius: 11, padding: "9px 12px", background: "transparent", color: T.danger, display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13 }}>
+              <Icon name="log-out" size={16} color={T.danger} />
+              <span>Çıkış Yap</span>
+            </button>
+          </div>
+        </aside>
       );
     }
 
@@ -846,6 +1049,9 @@
         return sum + payOf(raw, v.holiday, ps, transport, k).finalPay;
       }, 0);
 
+      const selectedUserObj = users.find(u => u.id === selectedUid);
+      const selectedAvatar = selectedData?.profile?.photoURL || selectedUserObj?.photoURL || "";
+
       return (
         <div style={{ padding: "18px 16px 24px" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
@@ -858,144 +1064,172 @@
             </button>
           </div>
 
-          <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 12, marginBottom: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Icon name="search" size={16} color={T.dim} />
-              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Ad veya e-posta ara..." style={{ flex: 1, border: "none", background: "transparent", padding: "6px 0", outline: "none" }} />
-            </div>
-          </div>
-
           {error && <div style={{ background: T.surface2, border: `1px solid ${T.danger}`, color: T.danger, borderRadius: 12, padding: 12, fontSize: 12, marginBottom: 12 }}>{error}</div>}
 
-          <div style={{ color: T.dim, fontSize: 12, marginBottom: 8 }}>{users.length} kullanıcı kayıtlı</div>
+          <div className="admin-grid">
+            <div>
+              <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: 12, marginBottom: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <Icon name="search" size={16} color={T.dim} />
+                  <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Ad veya e-posta ara..." style={{ flex: 1, border: "none", background: "transparent", padding: "6px 0", outline: "none" }} />
+                </div>
+              </div>
 
-          {loadingUsers ? (
-            <div style={{ color: T.dim, padding: 24, textAlign: "center" }}>Kullanıcılar yükleniyor…</div>
-          ) : filtered.length === 0 ? (
-            <div style={{ color: T.dim, padding: 24, textAlign: "center" }}>Kullanıcı bulunamadı.</div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-              {filtered.map(u => {
-                const name = u.displayName || "İsimsiz kullanıcı";
-                return (
-                  <button key={u.id} onClick={() => openUser(u.id)} style={{ width: "100%", textAlign: "left", background: T.surface, color: T.text, border: `1px solid ${selectedUid === u.id ? T.accent : T.border}`, borderRadius: 14, padding: "12px 14px", cursor: "pointer", display: "flex", alignItems: "center", gap: 11 }}>
-                    {u.photoURL ? <img src={u.photoURL} alt="" style={{ width: 38, height: 38, borderRadius: "50%", objectFit: "cover" }} /> : <div style={{ width: 38, height: 38, borderRadius: "50%", background: T.surface3, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700 }}>{initialsOf(name, "")}</div>}
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontWeight: 700, fontSize: 14 }}>{name}</div>
-                      <div style={{ color: T.dim, fontSize: 11.5, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{u.email || "E-posta yok"}</div>
-                    </div>
-                    <Icon name="chevron-right" size={17} color={T.dim2} />
-                  </button>
-                );
-              })}
-            </div>
-          )}
+              <div style={{ color: T.dim, fontSize: 12, marginBottom: 8 }}>{users.length} kullanıcı kayıtlı</div>
 
-          {selectedUid && (
-            <div style={{ marginTop: 16, background: T.surface, border: `1px solid ${T.border}`, borderRadius: 18, padding: 16 }}>
-              {loadingUser ? <div style={{ color: T.dim, textAlign: "center", padding: 20 }}>Kullanıcı verileri yükleniyor…</div> : selectedData && (
-                <>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: 14 }}>
-                    <div>
-                      <div style={{ fontSize: 11, color: T.dim2, textTransform: "uppercase", letterSpacing: 1 }}>Kullanıcı detayı</div>
-                      <div style={{ fontSize: 18, fontWeight: 700, marginTop: 3 }}>{selectedData.profile.firstName || selectedData.profile.lastName ? `${selectedData.profile.firstName} ${selectedData.profile.lastName}`.trim() : (users.find(u => u.id === selectedUid)?.displayName || "İsimsiz kullanıcı")}</div>
-                      <div style={{ color: T.dim, fontSize: 12, marginTop: 2 }}>{users.find(u => u.id === selectedUid)?.email || ""}</div>
-                    </div>
-                    <button onClick={() => { setSelectedUid(null); setSelectedData(null); }} style={{ ...navBtnStyle(T), width: 34, height: 34 }}><Icon name="x" size={16} color={T.text} /></button>
-                  </div>
-
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 7, marginBottom: 14 }}>
-                    <div style={{ background: T.surface2, borderRadius: 11, padding: 10 }}><div style={{ fontSize: 10.5, color: T.dim }}>Çalışılan gün</div><div className="mono" style={{ fontWeight: 700, marginTop: 4 }}>{workedEntries.length}</div></div>
-                    <div style={{ background: T.surface2, borderRadius: 11, padding: 10 }}><div style={{ fontSize: 10.5, color: T.dim }}>Toplam kazanç</div><div className="mono" style={{ fontWeight: 700, marginTop: 4, color: T.accent }}>{fmtMoney(totalPay)}</div></div>
-                    <div style={{ background: T.surface2, borderRadius: 11, padding: 10 }}><div style={{ fontSize: 10.5, color: T.dim }}>Aylık fotoğraf</div><div className="mono" style={{ fontWeight: 700, marginTop: 4 }}>{Object.values(selectedData.monthPhotos).reduce((n, a) => n + a.length, 0)}</div></div>
-                  </div>
-
-                  <div style={{ fontSize: 11, color: T.dim2, fontWeight: 700, letterSpacing: 1, margin: "16px 0 8px" }}>AYLIK KAZANÇ RAPORU</div>
-                  {Object.keys(monthlyTotals).length === 0 ? <div style={{ color: T.dim, fontSize: 13, padding: "8px 0" }}>Aylık rapor için kayıt bulunmuyor.</div> : (
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 7, marginBottom: 16 }}>
-                      {Object.entries(monthlyTotals).sort(([a], [b]) => b.localeCompare(a)).map(([month, m]) => (
-                        <div key={month} style={{ background: T.surface2, borderRadius: 11, padding: 10 }}>
-                          <div style={{ fontSize: 12, fontWeight: 700 }}>{MONTHS[Number(month.slice(5,7))-1]} {month.slice(0,4)}</div>
-                          <div className="mono" style={{ color: T.accent, fontWeight: 800, fontSize: 16, marginTop: 5 }}>{fmtMoney(m.pay)}</div>
-                          <div style={{ color: T.dim, fontSize: 10.5, marginTop: 3 }}>{m.days} gün · {fmtHours(m.hours)} · {fmtHours(m.ot)} fazla mesai</div>
+              {loadingUsers ? (
+                <div style={{ color: T.dim, padding: 24, textAlign: "center" }}>Kullanıcılar yükleniyor…</div>
+              ) : filtered.length === 0 ? (
+                <div style={{ color: T.dim, padding: 24, textAlign: "center" }}>Kullanıcı bulunamadı.</div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+                  {filtered.map(u => {
+                    const name = u.displayName || "İsimsiz kullanıcı";
+                    return (
+                      <button key={u.id} onClick={() => openUser(u.id)} style={{ width: "100%", textAlign: "left", background: T.surface, color: T.text, border: `1px solid ${selectedUid === u.id ? T.accent : T.border}`, borderRadius: 14, padding: "12px 14px", cursor: "pointer", display: "flex", alignItems: "center", gap: 11 }}>
+                        {u.photoURL ? <img src={u.photoURL} alt="" style={{ width: 38, height: 38, borderRadius: "50%", objectFit: "cover" }} /> : <div style={{ width: 38, height: 38, borderRadius: "50%", background: T.surface3, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700 }}>{initialsOf(name, "")}</div>}
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 700, fontSize: 14 }}>{name}</div>
+                          <div style={{ color: T.dim, fontSize: 11.5, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{u.email || "E-posta yok"}</div>
                         </div>
-                      ))}
-                    </div>
-                  )}
-
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
-                    <div style={{ fontSize: 11, color: T.dim2, fontWeight: 700, letterSpacing: 1 }}>GÜNLÜK KAYITLAR (ÇALIŞILMAYAN GÜNLER DAHİL)</div>
-                    <button onClick={() => setShowAllDays(s => !s)} style={{ background: T.surface2, border: `1px solid ${T.border}`, color: T.text, borderRadius: 8, padding: "5px 9px", fontSize: 11, cursor: "pointer" }}>
-                      {showAllDays ? "Yalnızca kayıtlı günler" : "Son 30 günü göster"}
-                    </button>
-                  </div>
-
-                  {dayList.length === 0 ? <div style={{ color: T.dim, fontSize: 13, padding: "12px 0" }}>Gösterilecek gün bulunmuyor.</div> : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 380, overflowY: "auto" }}>
-                      {dayList.map(([k, v]) => {
-                        const isWorked = !!v?.worked;
-                        const proj = v.project || selectedData.settings.activeProject || "Genel Proje";
-                        const ps = getProjectSettings(proj, selectedData.settings);
-                        let transport = 0;
-                        if (v.includeTransportGo) transport += toNum(v.transportGoVal ?? ps.transportGo, 0);
-                        if (v.includeTransportReturn) transport += toNum(v.transportReturnVal ?? ps.transportReturn, 0);
-                        const calc = isWorked ? payOf(totalHoursOf(v.ranges), v.holiday, ps, transport, k) : null;
-                        return (
-                          <div key={k} style={{ background: T.surface2, borderRadius: 11, padding: "10px 11px", display: "flex", flexDirection: "column", gap: 7, opacity: isWorked ? 1 : 0.9 }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-                              <div>
-                                <div style={{ fontSize: 13, fontWeight: 700 }}>{k}</div>
-                                <div style={{ color: isWorked ? T.dim : T.dim2, fontSize: 11.5 }}>
-                                  {isWorked ? `${proj} · ${fmtHours(calc.netHours)}${calc.otHours ? ` · ${fmtHours(calc.otHours)} fazla mesai` : ""}` : "Çalışıldı olarak işaretlenmemiş"}
-                                </div>
-                              </div>
-                              <div style={{ textAlign: "right" }}>
-                                {isWorked && <div className="mono" style={{ color: T.accent, fontWeight: 700, fontSize: 13 }}>{fmtMoney(calc.finalPay)}</div>}
-                                <button onClick={() => beginEdit(k, v)} style={{ marginTop: isWorked ? 5 : 0, border: `1px solid ${T.border}`, background: T.surface, color: T.text, borderRadius: 8, padding: "5px 9px", fontSize: 11, cursor: "pointer" }}>
-                                  {isWorked ? "Düzenle" : "Ekle / Düzenle"}
-                                </button>
-                              </div>
-                            </div>
-                            {v.note && <div style={{ whiteSpace: "pre-wrap", borderTop: `1px solid ${T.border}`, paddingTop: 7, color: T.dim, fontSize: 12 }}><b style={{ color: T.text }}>Günlük not:</b> {v.note}</div>}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {editKey && editDraft && (
-                    <div style={{ marginTop: 14, border: `1px solid ${T.accent}`, borderRadius: 13, padding: 12 }}>
-                      <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>{editKey} kaydını düzenle</div>
-                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 9 }}><input type="checkbox" checked={editDraft.worked} onChange={e => setEditDraft(d => ({ ...d, worked: e.target.checked }))}/> Çalışıldı olarak işaretle</label>
-                      <div style={{ fontSize: 12, color: T.dim, marginBottom: 5 }}>Proje</div>
-                      <select value={editDraft.project} onChange={e => setEditDraft(d => ({ ...d, project: e.target.value }))} style={{ width: "100%", marginBottom: 10 }}>
-                        {(selectedData.settings.projects || ["Genel Proje"]).map(name => <option key={name} value={name}>{name}</option>)}
-                      </select>
-                      <div style={{ fontSize: 12, color: T.dim, marginBottom: 5 }}>Çalışma saatleri</div>
-                      {editDraft.ranges.map((r, i) => <div key={i} style={{ display: "flex", gap: 7, alignItems: "center", marginBottom: 6 }}>
-                        <input type="time" value={r.start} onChange={e => setEditDraft(d => ({ ...d, ranges: d.ranges.map((x,j) => j===i ? {...x,start:e.target.value} : x) }))} style={{ minWidth: 0, flex: 1 }}/>
-                        <span>−</span>
-                        <input type="time" value={r.end} onChange={e => setEditDraft(d => ({ ...d, ranges: d.ranges.map((x,j) => j===i ? {...x,end:e.target.value} : x) }))} style={{ minWidth: 0, flex: 1 }}/>
-                        <button onClick={() => setEditDraft(d => ({ ...d, ranges: d.ranges.filter((_,j) => j!==i) }))} style={{ border: 0, background: "transparent", color: T.danger, padding: 4 }}>×</button>
-                      </div>)}
-                      <button onClick={() => setEditDraft(d => ({ ...d, ranges: [...d.ranges, { start: "17:00", end: "20:00" }] }))} style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 9px", color: T.text, fontSize: 11, marginBottom: 10 }}>+ Saat aralığı ekle</button>
-                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 8 }}><input type="checkbox" checked={editDraft.holiday} onChange={e => setEditDraft(d => ({ ...d, holiday: e.target.checked }))}/> Resmi tatil / hafta tatili</label>
-                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 8 }}><input type="checkbox" checked={editDraft.includeTransportGo} onChange={e => setEditDraft(d => ({ ...d, includeTransportGo: e.target.checked }))}/> Gidiş yol ücreti</label>
-                      {editDraft.includeTransportGo && <input type="text" inputMode="decimal" value={editDraft.transportGoVal} onChange={e => setEditDraft(d => ({ ...d, transportGoVal: e.target.value }))} placeholder="Gidiş ücreti" style={{ width: "100%", marginBottom: 8 }} />}
-                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 8 }}><input type="checkbox" checked={editDraft.includeTransportReturn} onChange={e => setEditDraft(d => ({ ...d, includeTransportReturn: e.target.checked }))}/> Dönüş yol ücreti</label>
-                      {editDraft.includeTransportReturn && <input type="text" inputMode="decimal" value={editDraft.transportReturnVal} onChange={e => setEditDraft(d => ({ ...d, transportReturnVal: e.target.value }))} placeholder="Dönüş ücreti" style={{ width: "100%", marginBottom: 8 }} />}
-                      <div style={{ fontSize: 12, color: T.dim, margin: "4px 0" }}>Günlük not</div>
-                      <textarea value={editDraft.note} onChange={e => setEditDraft(d => ({ ...d, note: e.target.value }))} rows={3} style={{ width: "100%", resize: "vertical", marginBottom: 10 }}/>
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <button disabled={savingEdit} onClick={saveAdminEdit} style={{ flex: 1, background: T.accent, color: T.accentText, border: 0, borderRadius: 9, padding: 10, fontWeight: 700 }}>{savingEdit ? "Kaydediliyor…" : "Değişiklikleri kaydet"}</button>
-                        <button onClick={() => { setEditKey(null); setEditDraft(null); }} style={{ background: T.surface2, color: T.text, border: `1px solid ${T.border}`, borderRadius: 9, padding: "10px 12px" }}>İptal</button>
-                      </div>
-                    </div>
-                  )}
-                </>
+                        <Icon name="chevron-right" size={17} color={T.dim2} />
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </div>
-          )}
+
+            <div>
+              {selectedUid ? (
+                <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 18, padding: 16 }}>
+                  {loadingUser ? <div style={{ color: T.dim, textAlign: "center", padding: 20 }}>Kullanıcı verileri yükleniyor…</div> : selectedData && (
+                    <>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                          {selectedAvatar ? (
+                            <img src={selectedAvatar} alt="" style={{ width: 50, height: 50, borderRadius: "50%", objectFit: "cover", border: `1px solid ${T.border}` }} />
+                          ) : (
+                            <div className="mono" style={{ width: 50, height: 50, borderRadius: "50%", background: T.accent, color: T.accentText, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700 }}>
+                              {initialsOf(selectedData.profile.firstName || selectedUserObj?.displayName, selectedData.profile.lastName)}
+                            </div>
+                          )}
+                          <div>
+                            <div style={{ fontSize: 11, color: T.dim2, textTransform: "uppercase", letterSpacing: 1 }}>Kullanıcı detayı</div>
+                            <div style={{ fontSize: 18, fontWeight: 700, marginTop: 2 }}>{selectedData.profile.firstName || selectedData.profile.lastName ? `${selectedData.profile.firstName} ${selectedData.profile.lastName}`.trim() : (selectedUserObj?.displayName || "İsimsiz kullanıcı")}</div>
+                            <div style={{ color: T.dim, fontSize: 12, marginTop: 2 }}>{selectedUserObj?.email || ""}</div>
+                          </div>
+                        </div>
+                        <button onClick={() => { setSelectedUid(null); setSelectedData(null); }} style={{ ...navBtnStyle(T), width: 34, height: 34 }}><Icon name="x" size={16} color={T.text} /></button>
+                      </div>
+
+                      {(selectedData.profile.profession || selectedData.profile.birthDate || selectedData.profile.phone || selectedData.profile.bloodType) && (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
+                          {selectedData.profile.profession && <span style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 999, padding: "4px 10px", fontSize: 11.5, color: T.text }}>Meslek: <b>{selectedData.profile.profession}</b></span>}
+                          {selectedData.profile.birthDate && <span style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 999, padding: "4px 10px", fontSize: 11.5, color: T.text }}>Doğum: <b>{formatBirthDate(selectedData.profile.birthDate)}</b></span>}
+                          {selectedData.profile.phone && <span style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 999, padding: "4px 10px", fontSize: 11.5, color: T.text }}>Tel: <b>{selectedData.profile.phone}</b></span>}
+                          {selectedData.profile.bloodType && <span style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 999, padding: "4px 10px", fontSize: 11.5, color: T.danger }}>Kan: <b>{selectedData.profile.bloodType}</b></span>}
+                        </div>
+                      )}
+
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 7, marginBottom: 14 }}>
+                        <div style={{ background: T.surface2, borderRadius: 11, padding: 10 }}><div style={{ fontSize: 10.5, color: T.dim }}>Çalışılan gün</div><div className="mono" style={{ fontWeight: 700, marginTop: 4 }}>{workedEntries.length}</div></div>
+                        <div style={{ background: T.surface2, borderRadius: 11, padding: 10 }}><div style={{ fontSize: 10.5, color: T.dim }}>Toplam kazanç</div><div className="mono" style={{ fontWeight: 700, marginTop: 4, color: T.accent }}>{fmtMoney(totalPay)}</div></div>
+                        <div style={{ background: T.surface2, borderRadius: 11, padding: 10 }}><div style={{ fontSize: 10.5, color: T.dim }}>Aylık fotoğraf</div><div className="mono" style={{ fontWeight: 700, marginTop: 4 }}>{Object.values(selectedData.monthPhotos).reduce((n, a) => n + a.length, 0)}</div></div>
+                      </div>
+
+                      <div style={{ fontSize: 11, color: T.dim2, fontWeight: 700, letterSpacing: 1, margin: "16px 0 8px" }}>AYLIK KAZANÇ RAPORU</div>
+                      {Object.keys(monthlyTotals).length === 0 ? <div style={{ color: T.dim, fontSize: 13, padding: "8px 0" }}>Aylık rapor için kayıt bulunmuyor.</div> : (
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 7, marginBottom: 16 }}>
+                          {Object.entries(monthlyTotals).sort(([a], [b]) => b.localeCompare(a)).map(([month, m]) => (
+                            <div key={month} style={{ background: T.surface2, borderRadius: 11, padding: 10 }}>
+                              <div style={{ fontSize: 12, fontWeight: 700 }}>{MONTHS[Number(month.slice(5,7))-1]} {month.slice(0,4)}</div>
+                              <div className="mono" style={{ color: T.accent, fontWeight: 800, fontSize: 16, marginTop: 5 }}>{fmtMoney(m.pay)}</div>
+                              <div style={{ color: T.dim, fontSize: 10.5, marginTop: 3 }}>{m.days} gün · {fmtHours(m.hours)} · {fmtHours(m.ot)} fazla mesai</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+                        <div style={{ fontSize: 11, color: T.dim2, fontWeight: 700, letterSpacing: 1 }}>GÜNLÜK KAYITLAR (ÇALIŞILMAYAN GÜNLER DAHİL)</div>
+                        <button onClick={() => setShowAllDays(s => !s)} style={{ background: T.surface2, border: `1px solid ${T.border}`, color: T.text, borderRadius: 8, padding: "5px 9px", fontSize: 11, cursor: "pointer" }}>
+                          {showAllDays ? "Yalnızca kayıtlı günler" : "Son 30 günü göster"}
+                        </button>
+                      </div>
+
+                      {dayList.length === 0 ? <div style={{ color: T.dim, fontSize: 13, padding: "12px 0" }}>Gösterilecek gün bulunmuyor.</div> : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 380, overflowY: "auto" }}>
+                          {dayList.map(([k, v]) => {
+                            const isWorked = !!v?.worked;
+                            const proj = v.project || selectedData.settings.activeProject || "Genel Proje";
+                            const ps = getProjectSettings(proj, selectedData.settings);
+                            let transport = 0;
+                            if (v.includeTransportGo) transport += toNum(v.transportGoVal ?? ps.transportGo, 0);
+                            if (v.includeTransportReturn) transport += toNum(v.transportReturnVal ?? ps.transportReturn, 0);
+                            const calc = isWorked ? payOf(totalHoursOf(v.ranges), v.holiday, ps, transport, k) : null;
+                            return (
+                              <div key={k} style={{ background: T.surface2, borderRadius: 11, padding: "10px 11px", display: "flex", flexDirection: "column", gap: 7, opacity: isWorked ? 1 : 0.9 }}>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                                  <div>
+                                    <div style={{ fontSize: 13, fontWeight: 700 }}>{k}</div>
+                                    <div style={{ color: isWorked ? T.dim : T.dim2, fontSize: 11.5 }}>
+                                      {isWorked ? `${proj} · ${fmtHours(calc.netHours)}${calc.otHours ? ` · ${fmtHours(calc.otHours)} fazla mesai` : ""}` : "Çalışıldı olarak işaretlenmemiş"}
+                                    </div>
+                                  </div>
+                                  <div style={{ textAlign: "right" }}>
+                                    {isWorked && <div className="mono" style={{ color: T.accent, fontWeight: 700, fontSize: 13 }}>{fmtMoney(calc.finalPay)}</div>}
+                                    <button onClick={() => beginEdit(k, v)} style={{ marginTop: isWorked ? 5 : 0, border: `1px solid ${T.border}`, background: T.surface, color: T.text, borderRadius: 8, padding: "5px 9px", fontSize: 11, cursor: "pointer" }}>
+                                      {isWorked ? "Düzenle" : "Ekle / Düzenle"}
+                                    </button>
+                                  </div>
+                                </div>
+                                {v.note && <div style={{ whiteSpace: "pre-wrap", borderTop: `1px solid ${T.border}`, paddingTop: 7, color: T.dim, fontSize: 12 }}><b style={{ color: T.text }}>Günlük not:</b> {v.note}</div>}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {editKey && editDraft && (
+                        <div style={{ marginTop: 14, border: `1px solid ${T.accent}`, borderRadius: 13, padding: 12 }}>
+                          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>{editKey} kaydını düzenle</div>
+                          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 9 }}><input type="checkbox" checked={editDraft.worked} onChange={e => setEditDraft(d => ({ ...d, worked: e.target.checked }))}/> Çalışıldı olarak işaretle</label>
+                          <div style={{ fontSize: 12, color: T.dim, marginBottom: 5 }}>Proje</div>
+                          <select value={editDraft.project} onChange={e => setEditDraft(d => ({ ...d, project: e.target.value }))} style={{ width: "100%", marginBottom: 10 }}>
+                            {(selectedData.settings.projects || ["Genel Proje"]).map(name => <option key={name} value={name}>{name}</option>)}
+                          </select>
+                          <div style={{ fontSize: 12, color: T.dim, marginBottom: 5 }}>Çalışma saatleri</div>
+                          {editDraft.ranges.map((r, i) => <div key={i} style={{ display: "flex", gap: 7, alignItems: "center", marginBottom: 6 }}>
+                            <input type="time" value={r.start} onChange={e => setEditDraft(d => ({ ...d, ranges: d.ranges.map((x,j) => j===i ? {...x,start:e.target.value} : x) }))} style={{ minWidth: 0, flex: 1 }}/>
+                            <span>−</span>
+                            <input type="time" value={r.end} onChange={e => setEditDraft(d => ({ ...d, ranges: d.ranges.map((x,j) => j===i ? {...x,end:e.target.value} : x) }))} style={{ minWidth: 0, flex: 1 }}/>
+                            <button onClick={() => setEditDraft(d => ({ ...d, ranges: d.ranges.filter((_,j) => j!==i) }))} style={{ border: 0, background: "transparent", color: T.danger, padding: 4 }}>×</button>
+                          </div>)}
+                          <button onClick={() => setEditDraft(d => ({ ...d, ranges: [...d.ranges, { start: "17:00", end: "20:00" }] }))} style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 9px", color: T.text, fontSize: 11, marginBottom: 10 }}>+ Saat aralığı ekle</button>
+                          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 8 }}><input type="checkbox" checked={editDraft.holiday} onChange={e => setEditDraft(d => ({ ...d, holiday: e.target.checked }))}/> Resmi tatil / hafta tatili</label>
+                          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 8 }}><input type="checkbox" checked={editDraft.includeTransportGo} onChange={e => setEditDraft(d => ({ ...d, includeTransportGo: e.target.checked }))}/> Gidiş yol ücreti</label>
+                          {editDraft.includeTransportGo && <input type="text" inputMode="decimal" value={editDraft.transportGoVal} onChange={e => setEditDraft(d => ({ ...d, transportGoVal: e.target.value }))} placeholder="Gidiş ücreti" style={{ width: "100%", marginBottom: 8 }} />}
+                          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, marginBottom: 8 }}><input type="checkbox" checked={editDraft.includeTransportReturn} onChange={e => setEditDraft(d => ({ ...d, includeTransportReturn: e.target.checked }))}/> Dönüş yol ücreti</label>
+                          {editDraft.includeTransportReturn && <input type="text" inputMode="decimal" value={editDraft.transportReturnVal} onChange={e => setEditDraft(d => ({ ...d, transportReturnVal: e.target.value }))} placeholder="Dönüş ücreti" style={{ width: "100%", marginBottom: 8 }} />}
+                          <div style={{ fontSize: 12, color: T.dim, margin: "4px 0" }}>Günlük not</div>
+                          <textarea value={editDraft.note} onChange={e => setEditDraft(d => ({ ...d, note: e.target.value }))} rows={3} style={{ width: "100%", resize: "vertical", marginBottom: 10 }}/>
+                          <div style={{ display: "flex", gap: 8 }}>
+                            <button disabled={savingEdit} onClick={saveAdminEdit} style={{ flex: 1, background: T.accent, color: T.accentText, border: 0, borderRadius: 9, padding: 10, fontWeight: 700 }}>{savingEdit ? "Kaydediliyor…" : "Değişiklikleri kaydet"}</button>
+                            <button onClick={() => { setEditKey(null); setEditDraft(null); }} style={{ background: T.surface2, color: T.text, border: `1px solid ${T.border}`, borderRadius: 9, padding: "10px 12px" }}>İptal</button>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 18, padding: 28, textAlign: "center", color: T.dim, fontSize: 13.5 }}>
+                  Kayıtlarını görüntülemek veya düzenlemek için soldan bir kullanıcı seçin.
+                </div>
+              )}
+            </div>
+          </div>
 
           <div style={{ marginTop: 14, color: T.dim2, fontSize: 10.5, lineHeight: 1.5 }}>
             Yönetici hesabı: {currentUser?.email || ""}
@@ -1061,9 +1295,16 @@
     }
     const navBtnStyle = (T) => ({ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 10, width: 34, height: 34, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" });
 
-    function HomeTab({ T, themeMode, toggleTheme, profile, monthLabel, monthSummary, onEditProfile, onGoCalendar, onGoSummary, onOpenToday, todayEntry, onLock, unreadNotificationCount = 0, onOpenNotifications }) {
+    function HomeTab({ T, themeMode, toggleTheme, profile, user, monthLabel, monthSummary, onEditProfile, onGoCalendar, onGoSummary, onOpenToday, todayEntry, onLock, unreadNotificationCount = 0, onOpenNotifications }) {
       const hasName = profile.firstName || profile.lastName;
-      const fullName = hasName ? `${profile.firstName} ${profile.lastName}`.trim() : "İsim eklenmedi";
+      const fullName = hasName ? `${profile.firstName} ${profile.lastName}`.trim() : (user?.displayName || "İsim eklenmedi");
+      const avatarSrc = profile.photoURL || "";
+      const metaChips = [
+        profile.profession && { label: profile.profession, icon: "briefcase" },
+        profile.birthDate && { label: formatBirthDate(profile.birthDate), icon: "cake" },
+        profile.phone && { label: profile.phone, icon: "phone" },
+        profile.bloodType && { label: `Kan: ${profile.bloodType}`, icon: "heart-pulse" },
+      ].filter(Boolean);
 
       return (
         <div style={{ padding: "18px 16px 6px" }}>
@@ -1071,7 +1312,7 @@
             <div>
               <div style={{ fontSize: 11, letterSpacing: 1.2, color: T.dim2, fontWeight: 700, textTransform: "uppercase" }}>Yevmiye Defteri</div>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+            <div className="mobile-top-actions" style={{ display: "flex", alignItems: "center", gap: 9 }}>
               <button onClick={onOpenNotifications} style={{ ...navBtnStyle(T), width: 38, height: 38, position: "relative" }} aria-label="Bildirimler">
                 <Icon name="bell" size={18} color={T.text} />
                 {unreadNotificationCount > 0 && (
@@ -1086,52 +1327,78 @@
             </div>
           </div>
 
-          <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: "20px 18px", boxShadow: T.shadow, marginBottom: 16 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-              <div className="mono" style={{ width: 54, height: 54, borderRadius: "50%", background: T.accent, color: T.accentText, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, fontWeight: 700, flexShrink: 0 }}>
-                {initialsOf(profile.firstName, profile.lastName)}
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 12.5, color: T.dim }}>Merhaba,</div>
-                <div style={{ fontSize: 18, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{fullName}</div>
-              </div>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button onClick={onEditProfile} style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 10, width: 34, height: 34, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
-                  <Icon name="pencil" size={14} color={T.dim} />
-                </button>
-                <button onClick={onLock} title="Uygulamayı Kilitle" style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 10, width: 34, height: 34, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
-                  <Icon name="log-out" size={14} color={T.danger} />
-                </button>
-              </div>
-            </div>
-          </div>
+          <div className="home-grid" style={{ marginBottom: 16 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 20, padding: "20px 18px", boxShadow: T.shadow }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                  {avatarSrc ? (
+                    <img src={avatarSrc} alt={fullName} style={{ width: 58, height: 58, borderRadius: "50%", objectFit: "cover", border: `2px solid ${T.accent}`, flexShrink: 0 }} />
+                  ) : (
+                    <div className="mono" style={{ width: 58, height: 58, borderRadius: "50%", background: T.accent, color: T.accentText, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 19, fontWeight: 700, flexShrink: 0 }}>
+                      {initialsOf(profile.firstName, profile.lastName)}
+                    </div>
+                  )}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 12.5, color: T.dim }}>Merhaba,</div>
+                    <div style={{ fontSize: 18, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{fullName}</div>
+                    {profile.profession && (
+                      <div style={{ fontSize: 12.5, color: T.accent, fontWeight: 600, marginTop: 2 }}>{profile.profession}</div>
+                    )}
+                  </div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button onClick={onEditProfile} title="Kişisel Bilgileri Düzenle" style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 10, width: 34, height: 34, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+                      <Icon name="pencil" size={14} color={T.dim} />
+                    </button>
+                    <button onClick={onLock} title="Çıkış Yap" style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 10, width: 34, height: 34, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+                      <Icon name="log-out" size={14} color={T.danger} />
+                    </button>
+                  </div>
+                </div>
 
-          <button onClick={onOpenToday} style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 16, padding: "14px 16px", marginBottom: 16, cursor: "pointer", boxShadow: T.shadow }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <Icon name="clock" size={16} color={T.accent} />
-              <span style={{ fontSize: 14, fontWeight: 600 }}>Bugün</span>
-            </div>
-            <span style={{ fontSize: 13, color: todayEntry?.worked ? T.normal : T.dim, fontWeight: 600 }}>
-              {todayEntry?.worked ? "Çalışıldı olarak işaretli" : "İşaretlemek için dokun"}
-            </span>
-          </button>
+                {metaChips.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 14, paddingTop: 12, borderTop: `1px solid ${T.border}` }}>
+                    {metaChips.map((chip, idx) => (
+                      <span key={idx} style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 999, padding: "4px 10px", fontSize: 11.5, color: T.dim, display: "inline-flex", alignItems: "center", gap: 5 }}>
+                        <Icon name={chip.icon} size={12} color={T.accent} />
+                        <span>{chip.label}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
 
-          <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderTop: `2px solid ${T.accent}`, borderRadius: 18, padding: "16px 18px", boxShadow: T.shadow, marginBottom: 16 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 10 }}>
-              <span style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, textTransform: "uppercase" }}>{monthLabel}</span>
-              <button onClick={onGoSummary} style={{ background: "none", border: "none", color: T.accent, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>Detaylar →</button>
+                {profile.bio && profile.bio.trim() && (
+                  <div style={{ marginTop: 10, fontSize: 12, color: T.dim, lineHeight: 1.45 }}>
+                    {profile.bio}
+                  </div>
+                )}
+              </div>
+
+              <button onClick={onOpenToday} style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 16, padding: "14px 16px", cursor: "pointer", boxShadow: T.shadow }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <Icon name="clock" size={16} color={T.accent} />
+                  <span style={{ fontSize: 14, fontWeight: 600 }}>Bugün</span>
+                </div>
+                <span style={{ fontSize: 13, color: todayEntry?.worked ? T.normal : T.dim, fontWeight: 600 }}>
+                  {todayEntry?.worked ? "Çalışıldı olarak işaretli" : "İşaretlemek için dokun"}
+                </span>
+              </button>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+
+            <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderTop: `2px solid ${T.accent}`, borderRadius: 18, padding: "18px", boxShadow: T.shadow, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
               <div>
-                <div className="mono" style={{ fontSize: 22, fontWeight: 700 }}>{fmtMoney(monthSummary.pay)}</div>
-                <div style={{ fontSize: 12, color: T.dim, marginTop: 2 }}>{monthSummary.days} gün · {fmtHours(monthSummary.normal + monthSummary.ot)}</div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 12 }}>
+                  <span style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, textTransform: "uppercase" }}>{monthLabel}</span>
+                  <button onClick={onGoSummary} style={{ background: "none", border: "none", color: T.accent, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>Detaylar →</button>
+                </div>
+                <div className="mono" style={{ fontSize: 28, fontWeight: 700 }}>{fmtMoney(monthSummary.pay)}</div>
+                <div style={{ fontSize: 12.5, color: T.dim, marginTop: 4 }}>{monthSummary.days} gün · {fmtHours(monthSummary.normal + monthSummary.ot)}</div>
               </div>
+
+              <button onClick={onGoCalendar} style={{ width: "100%", background: T.accent, color: T.accentText, border: "none", borderRadius: 14, padding: "14px 0", fontSize: 15, fontWeight: 700, cursor: "pointer", marginTop: 18 }}>
+                Takvimi Aç
+              </button>
             </div>
           </div>
-
-          <button onClick={onGoCalendar} style={{ width: "100%", background: T.accent, color: T.accentText, border: "none", borderRadius: 14, padding: "14px 0", fontSize: 15, fontWeight: 700, cursor: "pointer" }}>
-            Takvimi Aç
-          </button>
         </div>
       );
     }
@@ -1156,7 +1423,7 @@
       };
 
       return (
-        <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.68)", display: "flex", alignItems: "flex-end", justifyContent: "center", padding: 12 }}>
+        <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.68)", display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
           <div onClick={e => e.stopPropagation()} className="sheet" style={{ width: "100%", maxWidth: 560, maxHeight: "88dvh", overflowY: "auto", background: T.surface, color: T.text, border: `1px solid ${T.border}`, borderRadius: 22, padding: 18, boxShadow: T.shadow }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
               <div>
@@ -1210,7 +1477,7 @@
     function CalendarTab({ T, cursor, monthLabel, changeMonth, grid, entries, settings, onSelect }) {
       const tKey = todayKey();
       return (
-        <div>
+        <div className="calendar-wrap">
           <MonthNav T={T} label={monthLabel} changeMonth={changeMonth} />
           <div style={{ padding: "0 16px" }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", marginBottom: 6 }}>
@@ -1218,7 +1485,7 @@
                 <div key={w} style={{ textAlign: "center", fontSize: 11, color: T.dim2, fontWeight: 600, padding: "4px 0" }}>{w}</div>
               ))}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 4 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 6 }}>
               {grid.map((d, i) => {
                 if (!d) return <div key={i} />;
                 const k = dateKey(cursor.y, cursor.m, d);
@@ -1241,8 +1508,8 @@
                       borderRadius: 12, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
                       cursor: "pointer", padding: 2, gap: 2 }}>
                     {hasNote && <span style={{ position: "absolute", top: 4, right: 4, width: 5, height: 5, borderRadius: 999, background: T.accent }} />}
-                    <span style={{ fontSize: 13, fontWeight: isToday ? 700 : 500, color: entry?.worked ? T.text : T.dim }}>{d}</span>
-                    {dot && <span className="mono" style={{ fontSize: 9, color: dot, fontWeight: 700 }}>{fmtHours(netH).replace(" sa", "s")}</span>}
+                    <span style={{ fontSize: 13.5, fontWeight: isToday ? 700 : 500, color: entry?.worked ? T.text : T.dim }}>{d}</span>
+                    {dot && <span className="mono" style={{ fontSize: 9.5, color: dot, fontWeight: 700 }}>{fmtHours(netH).replace(" sa", "s")}</span>}
                   </button>
                 );
               })}
@@ -1317,107 +1584,150 @@
         <div>
           <MonthNav T={T} label={monthLabel} changeMonth={changeMonth} />
 
-          <div style={{ padding: "0 16px", marginBottom: 12, display: "flex", flexDirection: "column", gap: 8 }} className="no-print">
-            <button onClick={() => triggerPrint("summary")} style={{ width: "100%", background: T.surface2, color: T.accent, border: `1px solid ${T.accent}`, borderRadius: 12, padding: "10px 0", fontSize: 14, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}>
+          <div style={{ padding: "0 16px", marginBottom: 14, display: "flex", flexWrap: "wrap", gap: 8 }} className="no-print">
+            <button onClick={() => triggerPrint("summary")} style={{ flex: "1 1 240px", background: T.surface2, color: T.accent, border: `1px solid ${T.accent}`, borderRadius: 12, padding: "10px 0", fontSize: 14, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}>
               <Icon name="download" size={16} color={T.accent} /> Aylık Puantaj (PDF)
             </button>
-            <button onClick={() => triggerPrint("report")} style={{ width: "100%", background: T.surface2, color: T.text, border: `1px solid ${T.border}`, borderRadius: 12, padding: "10px 0", fontSize: 14, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}>
+            <button onClick={() => triggerPrint("report")} style={{ flex: "1 1 240px", background: T.surface2, color: T.text, border: `1px solid ${T.border}`, borderRadius: 12, padding: "10px 0", fontSize: 14, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, cursor: "pointer" }}>
               <Icon name="file-text" size={16} color={T.text} /> Çalışma Raporu (Notlar &amp; Fotoğraflar) (PDF)
             </button>
           </div>
 
           <div id="printable-area">
-            <div style={{ margin: "8px 16px 18px", background: T.surface, border: `1px solid ${T.border}`, borderTop: `2px solid ${T.accent}`, borderRadius: 18, padding: "18px 18px 6px", boxShadow: T.shadow }}>
-              <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, marginBottom: 12 }}>AY SONU PUANTAJI</div>
-              <ReceiptRow T={T} label="Çalışılan gün" value={`${days} gün`} />
-              <ReceiptRow T={T} label="Normal saat" value={fmtHours(normal)} />
-              <ReceiptRow T={T} label="Fazla mesai" value={fmtHours(ot)} color={ot > 0 ? T.ot : undefined} />
-              {transport > 0 && <ReceiptRow T={T} label="Toplam yol ücreti" value={fmtMoney(transport)} />}
-              <div style={{ borderTop: `1px dashed ${T.border}`, margin: "10px 0" }} />
-              <ReceiptRow T={T} label="TOPLAM KAZANÇ" value={fmtMoney(pay)} big />
+            <div style={{ display: "none" }} className="print-only">
+              <h2>{reportMode === "report" ? "Çalışma Raporu" : "Puantaj Raporu"} - {monthLabel}</h2>
+              {fullName && <p><strong>Personel:</strong> {fullName}</p>}
             </div>
 
-            <div style={{ margin: "0 16px 18px" }}>
-              <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, marginBottom: 8, paddingLeft: 2 }}>
-                AYLIK FİŞ / BELGE / FOTOĞRAFLAR
-              </div>
-              <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 16, padding: 14, boxShadow: T.shadow }}>
-                <input type="file" accept="image/*" multiple ref={fileInputRef} onChange={handleImageUpload} style={{ display: "none" }} />
+            <div className="summary-grid" style={{ padding: "0 16px" }}>
+              <div>
+                <div style={{ marginBottom: 18, background: T.surface, border: `1px solid ${T.border}`, borderTop: `2px solid ${T.accent}`, borderRadius: 18, padding: "18px 18px 6px", boxShadow: T.shadow }}>
+                  <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, marginBottom: 12 }}>AY SONU PUANTAJI</div>
+                  <ReceiptRow T={T} label="Çalışılan gün" value={`${days} gün`} />
+                  <ReceiptRow T={T} label="Normal saat" value={fmtHours(normal)} />
+                  <ReceiptRow T={T} label="Fazla mesai" value={fmtHours(ot)} color={ot > 0 ? T.ot : undefined} />
+                  {transport > 0 && <ReceiptRow T={T} label="Toplam yol ücreti" value={fmtMoney(transport)} />}
+                  <div style={{ borderTop: `1px dashed ${T.border}`, margin: "10px 0" }} />
+                  <ReceiptRow T={T} label="TOPLAM KAZANÇ" value={fmtMoney(pay)} big />
+                </div>
 
-                {photos && photos.length > 0 ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
-                      {photos.map((p, idx) => (
-                        <div key={idx} style={{ position: "relative", borderRadius: 12, overflow: "hidden", border: `1px solid ${T.border}`, background: T.surface2 }}>
-                          <img src={p} alt={`${monthLabel} Fotoğraf ${idx + 1}`} style={{ width: "100%", height: 130, objectFit: "cover", display: "block" }} />
-                          <button
-                            onClick={() => handleRemovePhoto(idx)}
-                            className="no-print"
-                            style={{ position: "absolute", top: 6, right: 6, background: "rgba(0,0,0,0.55)", border: "none", borderRadius: 999, width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
-                            <Icon name="trash-2" size={13} color="#fff" />
-                          </button>
+                {Object.keys(projectMap).length > 0 && (
+                  <div style={{ marginBottom: 18 }}>
+                    <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, marginBottom: 8, paddingLeft: 2 }}>PROJE BAZLI KAZANÇ</div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {Object.entries(projectMap).map(([pName, data]) => (
+                        <div key={pName} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "12px 14px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <div>
+                            <div style={{ fontSize: 14, fontWeight: 600 }}>{pName}</div>
+                            <div style={{ fontSize: 11.5, color: T.dim, marginTop: 2 }}>{data.days} gün · {fmtHours(data.hours)}</div>
+                          </div>
+                          <div className="mono" style={{ fontSize: 15, fontWeight: 700, color: T.accent }}>{fmtMoney(data.pay)}</div>
                         </div>
                       ))}
                     </div>
-                    <button onClick={() => fileInputRef.current && fileInputRef.current.click()} className="no-print" style={{ width: "100%", background: T.surface2, color: T.text, border: `1px solid ${T.border}`, borderRadius: 10, padding: "9px 0", fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, cursor: "pointer" }}>
-                      <Icon name="plus" size={14} /> Fotoğraf Ekle
-                    </button>
                   </div>
-                ) : (
-                  <button onClick={() => fileInputRef.current && fileInputRef.current.click()} className="no-print" style={{ width: "100%", background: T.surface2, color: T.dim, border: `1px dashed ${T.border}`, borderRadius: 12, padding: "20px 0", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, cursor: "pointer" }}>
-                    <Icon name="camera" size={24} color={T.accent} />
-                    <span style={{ fontSize: 13.5, fontWeight: 600, color: T.text }}>{monthLabel} İçin Fotoğraf/Fiş Yükle</span>
-                    <span style={{ fontSize: 11.5, color: T.dim2 }}>Birden fazla seçebilirsiniz: puantaj cetveli, imza şablonu veya fiş görselleri</span>
-                  </button>
                 )}
-              </div>
-            </div>
 
-            {Object.keys(projectMap).length > 0 && (
-              <div style={{ padding: "0 16px", marginBottom: 18 }}>
-                <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, marginBottom: 8, paddingLeft: 2 }}>PROJE BAZLI KAZANÇ</div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  {Object.entries(projectMap).map(([pName, data]) => (
-                    <div key={pName} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "12px 14px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <div>
-                        <div style={{ fontSize: 14, fontWeight: 600 }}>{pName}</div>
-                        <div style={{ fontSize: 11.5, color: T.dim, marginTop: 2 }}>{data.days} gün · {fmtHours(data.hours)}</div>
+                <div style={{ marginBottom: 18 }}>
+                  <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, marginBottom: 8, paddingLeft: 2 }}>
+                    AYLIK FİŞ / BELGE / FOTOĞRAFLAR
+                  </div>
+                  <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 16, padding: 14, boxShadow: T.shadow }}>
+                    <input type="file" accept="image/*" multiple ref={fileInputRef} onChange={handleImageUpload} style={{ display: "none" }} />
+
+                    {photos && photos.length > 0 ? (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
+                          {photos.map((p, idx) => (
+                            <div key={idx} style={{ position: "relative", borderRadius: 12, overflow: "hidden", border: `1px solid ${T.border}`, background: T.surface2 }}>
+                              <img src={p} alt={`${monthLabel} Fotoğraf ${idx + 1}`} style={{ width: "100%", height: 130, objectFit: "cover", display: "block" }} />
+                              <button
+                                onClick={() => handleRemovePhoto(idx)}
+                                className="no-print"
+                                style={{ position: "absolute", top: 6, right: 6, background: "rgba(0,0,0,0.55)", border: "none", borderRadius: 999, width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}>
+                                <Icon name="trash-2" size={13} color="#fff" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                        <button onClick={() => fileInputRef.current && fileInputRef.current.click()} className="no-print" style={{ width: "100%", background: T.surface2, color: T.text, border: `1px solid ${T.border}`, borderRadius: 10, padding: "9px 0", fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, cursor: "pointer" }}>
+                          <Icon name="plus" size={14} /> Fotoğraf Ekle
+                        </button>
                       </div>
-                      <div className="mono" style={{ fontSize: 15, fontWeight: 700, color: T.accent }}>{fmtMoney(data.pay)}</div>
-                    </div>
-                  ))}
+                    ) : (
+                      <button onClick={() => fileInputRef.current && fileInputRef.current.click()} className="no-print" style={{ width: "100%", background: T.surface2, color: T.dim, border: `1px dashed ${T.border}`, borderRadius: 12, padding: "20px 0", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                        <Icon name="camera" size={24} color={T.accent} />
+                        <span style={{ fontSize: 13.5, fontWeight: 600, color: T.text }}>{monthLabel} İçin Fotoğraf/Fiş Yükle</span>
+                        <span style={{ fontSize: 11.5, color: T.dim2 }}>Birden fazla seçebilirsiniz: puantaj cetveli, imza şablonu veya fiş görselleri</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-            )}
 
-            <div style={{ padding: "0 16px" }}>
-              <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, marginBottom: 8, paddingLeft: 2 }}>GÜNLÜK DÖKÜM</div>
-              {monthEntries.length === 0 && <div style={{ color: T.dim, fontSize: 13.5, padding: "20px 4px" }}>Bu ay için henüz çalışma günü eklenmedi.</div>}
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {monthEntries.map(([k, v]) => {
-                  const projName = v.project || settings.activeProject || "Genel Proje";
-                  const pSet = getProjectSettings(projName, settings);
-                  const raw = totalHoursOf(v.ranges);
+              <div>
+                <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, marginBottom: 8, paddingLeft: 2 }}>GÜNLÜK DÖKÜM</div>
+                {monthEntries.length === 0 && <div style={{ color: T.dim, fontSize: 13.5, padding: "20px 4px" }}>Bu ay için henüz çalışma günü eklenmedi.</div>}
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {monthEntries.map(([k, v]) => {
+                    const projName = v.project || settings.activeProject || "Genel Proje";
+                    const pSet = getProjectSettings(projName, settings);
+                    const raw = totalHoursOf(v.ranges);
 
-                  let tPay = 0;
-                  if (v.includeTransportGo) tPay += toNum(v.transportGoVal ?? pSet.transportGo, 0);
-                  if (v.includeTransportReturn) tPay += toNum(v.transportReturnVal ?? pSet.transportReturn, 0);
+                    let tPay = 0;
+                    if (v.includeTransportGo) tPay += toNum(v.transportGoVal ?? pSet.transportGo, 0);
+                    if (v.includeTransportReturn) tPay += toNum(v.transportReturnVal ?? pSet.transportReturn, 0);
 
-                  const p = payOf(raw, v.holiday, pSet, tPay, k);
-                  const day = Number(k.slice(-2));
-                  return (
-                    <button key={k} onClick={() => onSelect(k)} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "10px 14px", cursor: "pointer", textAlign: "left" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <div className="mono" style={{ width: 30, height: 30, borderRadius: 9, background: T.surface3, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, flexShrink: 0 }}>{day}</div>
-                        <div>
-                          <div style={{ fontSize: 13.5, fontWeight: 600 }}>{fmtHours(p.netHours)}{p.otHours > 0 ? ` · ${fmtHours(p.otHours)} mesai` : ""}{p.isSaturday ? " (Cmt)" : ""}</div>
-                          <div style={{ fontSize: 11, color: T.dim, marginTop: 1 }}>{projName} {tPay > 0 ? ` (+${tPay}₺ Yol)` : ""}</div>
+                    const p = payOf(raw, v.holiday, pSet, tPay, k);
+                    const day = Number(k.slice(-2));
+                    return (
+                      <button key={k} onClick={() => onSelect(k)} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: T.surface, border: `1px solid ${T.border}`, borderRadius: 12, padding: "10px 14px", cursor: "pointer", textAlign: "left" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          <div className="mono" style={{ width: 30, height: 30, borderRadius: 9, background: T.surface3, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700, flexShrink: 0 }}>{day}</div>
+                          <div>
+                            <div style={{ fontSize: 13.5, fontWeight: 600 }}>{fmtHours(p.netHours)}{p.otHours > 0 ? ` · ${fmtHours(p.otHours)} mesai` : ""}{p.isSaturday ? " (Cmt)" : ""}</div>
+                            <div style={{ fontSize: 11, color: T.dim, marginTop: 1 }}>{projName} {tPay > 0 ? ` (+${tPay}₺ Yol)` : ""}</div>
+                          </div>
                         </div>
+                        <div className="mono" style={{ fontSize: 14, fontWeight: 700, color: T.accent }}>{fmtMoney(p.finalPay)}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {reportMode === "report" && (
+                  <div style={{ paddingTop: 18 }}>
+                    <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, marginBottom: 8, paddingLeft: 2 }}>GÜNLÜK NOTLAR VE FOTOĞRAFLAR</div>
+                    {monthEntries.filter(([, v]) => (v.note && v.note.trim()) || (v.photos && v.photos.length > 0)).length === 0 ? (
+                      <div style={{ color: T.dim, fontSize: 13.5, padding: "10px 4px 20px" }}>Bu ay için not veya fotoğraf eklenen gün bulunmuyor.</div>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingBottom: 10 }}>
+                        {monthEntries
+                          .filter(([, v]) => (v.note && v.note.trim()) || (v.photos && v.photos.length > 0))
+                          .map(([k, v]) => {
+                            const [yy, mm, dd] = k.split("-").map(Number);
+                            const dObj = new Date(yy, mm - 1, dd);
+                            const niceDate = `${dd} ${MONTHS[mm - 1]} ${yy}, ${dObj.toLocaleDateString("tr-TR", { weekday: "long" })}`;
+                            return (
+                              <div key={k} style={{ background: T.surface, border: `1px solid ${T.border}`, borderRadius: 14, padding: "12px 14px" }}>
+                                <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 6 }}>{niceDate}</div>
+                                {v.note && v.note.trim() && (
+                                  <div style={{ fontSize: 13, color: T.dim, whiteSpace: "pre-wrap", marginBottom: v.photos && v.photos.length > 0 ? 10 : 0 }}>{v.note}</div>
+                                )}
+                                {v.photos && v.photos.length > 0 && (
+                                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6 }}>
+                                    {v.photos.map((p, idx) => (
+                                      <img key={idx} src={p} alt={`${niceDate} fotoğraf ${idx + 1}`} style={{ width: "100%", height: 120, objectFit: "cover", borderRadius: 10, border: `1px solid ${T.border}` }} />
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                       </div>
-                      <div className="mono" style={{ fontSize: 14, fontWeight: 700, color: T.accent }}>{fmtMoney(p.finalPay)}</div>
-                    </button>
-                  );
-                })}
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1489,11 +1799,6 @@
             [projName]: updatedP
           }
         };
-      };
-
-      const commit = (patch) => {
-        setLocal((prev) => ({ ...prev, ...patch }));
-        setIsDirty(true);
       };
 
       const commitTimeField = (field, val) => {
@@ -1611,130 +1916,134 @@
           <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>Ayarlar</div>
           <div style={{ fontSize: 13, color: T.dim, marginBottom: 20 }}>Tüm çalışma ve hesaplama parametrelerinizi özelleştirin.</div>
 
-          <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, textTransform: "uppercase", marginBottom: 10 }}>Görünüm</div>
-          <div style={{ display: "flex", gap: 8, marginBottom: 22 }}>
-            {[{ id: "dark", label: "Koyu", icon: "moon" }, { id: "light", label: "Açık", icon: "sun" }].map(({ id, label, icon }) => {
-              const active = themeMode === id;
-              return (
-                <button key={id} onClick={() => setThemeMode(id)}
-                  style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 7, padding: "11px 0", borderRadius: 12, cursor: "pointer",
-                    background: active ? T.accent : T.surface2, color: active ? T.accentText : T.text, border: `1px solid ${active ? T.accent : T.border}`, fontWeight: 600, fontSize: 13.5 }}>
-                  <Icon name={icon} size={15} color={active ? T.accentText : T.text} /> {label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, textTransform: "uppercase", marginBottom: 10 }}>Projeler Yönetimi</div>
-          <div style={{ marginBottom: 22 }}>
-            <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-              <input type="text" placeholder="Yeni proje adı..." value={newProj} onChange={(e) => setNewProj(e.target.value)} style={{ flex: 1 }} />
-              <button onClick={addProject} style={{ background: T.accent, color: T.accentText, border: "none", borderRadius: 10, padding: "0 14px", fontWeight: 700, cursor: "pointer" }}>Ekle</button>
-            </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-              {(local.projects || []).map((p) => {
-                const isActive = p === activeProjName;
-                if (editingProj === p) {
+          <div className="settings-grid">
+            <div>
+              <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, textTransform: "uppercase", marginBottom: 10 }}>Görünüm</div>
+              <div style={{ display: "flex", gap: 8, marginBottom: 22 }}>
+                {[{ id: "dark", label: "Koyu", icon: "moon" }, { id: "light", label: "Açık", icon: "sun" }].map(({ id, label, icon }) => {
+                  const active = themeMode === id;
                   return (
-                    <div key={p} style={{ display: "flex", alignItems: "center", gap: 4, background: T.surface2, border: `1px solid ${T.accent}`, borderRadius: 14, padding: "4px 8px" }}>
-                      <input
-                        type="text"
-                        value={editingProjName}
-                        onChange={(e) => setEditingProjName(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === "Enter") confirmRenameProject(p); }}
-                        style={{ padding: "5px 8px", fontSize: 13, width: 130 }}
-                        autoFocus
-                      />
-                      <button onClick={() => confirmRenameProject(p)} style={{ background: T.accent, color: T.accentText, border: "none", borderRadius: 8, padding: "5px 8px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Tamam</button>
-                      <button onClick={() => setEditingProj(null)} style={{ background: "none", border: "none", color: T.dim, cursor: "pointer", padding: 3 }}>×</button>
-                    </div>
-                  );
-                }
-                return (
-                  <div key={p} onClick={() => switchActiveProject(p)} style={{ background: isActive ? T.accent : T.surface2, color: isActive ? T.accentText : T.text, border: `1px solid ${isActive ? T.accent : T.border}`, borderRadius: 20, padding: "6px 12px", fontSize: 13, display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontWeight: isActive ? 700 : 400 }}>
-                    <span>{p}</span>
-                    <button onClick={(e) => startRenameProject(p, e)} title="Adını değiştir" style={{ background: "none", border: "none", color: isActive ? T.accentText : T.dim, cursor: "pointer", display: "flex", padding: 2 }}>
-                      <Icon name="pencil" size={12} color={isActive ? T.accentText : T.dim} />
+                    <button key={id} onClick={() => setThemeMode(id)}
+                      style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 7, padding: "11px 0", borderRadius: 12, cursor: "pointer",
+                        background: active ? T.accent : T.surface2, color: active ? T.accentText : T.text, border: `1px solid ${active ? T.accent : T.border}`, fontWeight: 600, fontSize: 13.5 }}>
+                      <Icon name={icon} size={15} color={active ? T.accentText : T.text} /> {label}
                     </button>
-                    {(local.projects || []).length > 1 && (
-                      <button onClick={(e) => { e.stopPropagation(); setDeleteTarget(p); }} title="Projeyi sil" style={{ background: "none", border: "none", color: isActive ? T.accentText : T.danger, cursor: "pointer", display: "flex", padding: 2 }}>
-                        <Icon name="x" size={13} color={isActive ? T.accentText : T.danger} />
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 16, padding: 16, marginBottom: 20 }}>
-            <div style={{ fontSize: 12, letterSpacing: 1, color: T.accent, fontWeight: 700, textTransform: "uppercase", marginBottom: 14 }}>
-              "{activeProjName}" Özel Ayarları
-            </div>
-
-            <Field T={T} label="Günlük yevmiye (₺)" hint="Bu projede net mesai için kazanılan tutar">
-              <input type="text" inputMode="decimal" value={numDrafts.dailyWage} onChange={(e) => handleNumChange("dailyWage", e.target.value)} style={{ width: "100%" }} />
-            </Field>
-
-            <Field T={T} label="Standart mesai saatleri" hint="Varsayılan başlangıç ve bitiş">
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <input type="time" value={pSettings.standardStart} onChange={(e) => commitTimeField("standardStart", e.target.value)} style={{ flex: 1 }} />
-                <span style={{ color: T.dim2 }}>–</span>
-                <input type="time" value={pSettings.standardEnd} onChange={(e) => commitTimeField("standardEnd", e.target.value)} style={{ flex: 1 }} />
+                  );
+                })}
               </div>
-            </Field>
 
-            <Field T={T} label="Günlük mola saati" hint="Toplam çalışma süresinden düşülür">
-              <input type="text" inputMode="decimal" value={numDrafts.dailyBreakHours} onChange={(e) => handleNumChange("dailyBreakHours", e.target.value)} style={{ width: "100%" }} />
-            </Field>
+              <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, textTransform: "uppercase", marginBottom: 10 }}>Projeler Yönetimi</div>
+              <div style={{ marginBottom: 22 }}>
+                <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                  <input type="text" placeholder="Yeni proje adı..." value={newProj} onChange={(e) => setNewProj(e.target.value)} style={{ flex: 1 }} />
+                  <button onClick={addProject} style={{ background: T.accent, color: T.accentText, border: "none", borderRadius: 10, padding: "0 14px", fontWeight: 700, cursor: "pointer" }}>Ekle</button>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {(local.projects || []).map((p) => {
+                    const isActive = p === activeProjName;
+                    if (editingProj === p) {
+                      return (
+                        <div key={p} style={{ display: "flex", alignItems: "center", gap: 4, background: T.surface2, border: `1px solid ${T.accent}`, borderRadius: 14, padding: "4px 8px" }}>
+                          <input
+                            type="text"
+                            value={editingProjName}
+                            onChange={(e) => setEditingProjName(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Enter") confirmRenameProject(p); }}
+                            style={{ padding: "5px 8px", fontSize: 13, width: 130 }}
+                            autoFocus
+                          />
+                          <button onClick={() => confirmRenameProject(p)} style={{ background: T.accent, color: T.accentText, border: "none", borderRadius: 8, padding: "5px 8px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Tamam</button>
+                          <button onClick={() => setEditingProj(null)} style={{ background: "none", border: "none", color: T.dim, cursor: "pointer", padding: 3 }}>×</button>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div key={p} onClick={() => switchActiveProject(p)} style={{ background: isActive ? T.accent : T.surface2, color: isActive ? T.accentText : T.text, border: `1px solid ${isActive ? T.accent : T.border}`, borderRadius: 20, padding: "6px 12px", fontSize: 13, display: "flex", alignItems: "center", gap: 6, cursor: "pointer", fontWeight: isActive ? 700 : 400 }}>
+                        <span>{p}</span>
+                        <button onClick={(e) => startRenameProject(p, e)} title="Adını değiştir" style={{ background: "none", border: "none", color: isActive ? T.accentText : T.dim, cursor: "pointer", display: "flex", padding: 2 }}>
+                          <Icon name="pencil" size={12} color={isActive ? T.accentText : T.dim} />
+                        </button>
+                        {(local.projects || []).length > 1 && (
+                          <button onClick={(e) => { e.stopPropagation(); setDeleteTarget(p); }} title="Projeyi sil" style={{ background: "none", border: "none", color: isActive ? T.accentText : T.danger, cursor: "pointer", display: "flex", padding: 2 }}>
+                            <Icon name="x" size={13} color={isActive ? T.accentText : T.danger} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
 
-            <Field T={T} label="Fazla mesai çarpanı" hint="Standart saati aşan mesaiye uygulanır (örn. 1.5)">
-              <input type="text" inputMode="decimal" value={numDrafts.otMultiplier} onChange={(e) => handleNumChange("otMultiplier", e.target.value)} style={{ width: "100%" }} />
-            </Field>
+              <div style={{ background: T.surface, border: `1px solid ${T.border}`, borderTop: `2px solid ${T.accent}`, borderRadius: 16, padding: "14px 16px", boxShadow: T.shadow, marginBottom: 20 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                  <span style={{ fontSize: 13, color: T.dim }}>Standart net mesai</span>
+                  <span className="mono" style={{ fontSize: 14, fontWeight: 700 }}>{fmtHours(standardNet)}</span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontSize: 13, color: T.dim }}>Hesaplanan saatlik ücret</span>
+                  <span className="mono" style={{ fontSize: 16, fontWeight: 700, color: T.accent }}>{fmtMoney(hourlyRate)}/sa</span>
+                </div>
+              </div>
 
-            <Field T={T} label="Cumartesi mesai çarpanı" hint="Cumartesi normal çalışma saatlerine uygulanır (örn. 1.5)">
-              <input type="text" inputMode="decimal" value={numDrafts.saturdayMultiplier} onChange={(e) => handleNumChange("saturdayMultiplier", e.target.value)} style={{ width: "100%" }} />
-            </Field>
-
-            <Field T={T} label="Cumartesi fazla mesai çarpanı" hint="Cumartesi standart çalışma süresini aşan ek saatlere uygulanır (örn. 2)">
-              <input type="text" inputMode="decimal" value={numDrafts.saturdayOvertimeMultiplier} onChange={(e) => handleNumChange("saturdayOvertimeMultiplier", e.target.value)} style={{ width: "100%" }} />
-            </Field>
-
-            <Field T={T} label="Resmi tatil / hafta tatili çarpanı" hint="Pazar ve işaretlenen resmi tatil günlerinin normal çalışma saatlerine uygulanır (örn. 2)">
-              <input type="text" inputMode="decimal" value={numDrafts.holidayMultiplier} onChange={(e) => handleNumChange("holidayMultiplier", e.target.value)} style={{ width: "100%" }} />
-            </Field>
-
-            <Field T={T} label="Resmi tatil / hafta tatili fazla mesai çarpanı" hint="Pazar ve işaretlenen resmi tatil günlerinde standart süreyi aşan ek saatlere uygulanır (örn. 3)">
-              <input type="text" inputMode="decimal" value={numDrafts.holidayOvertimeMultiplier} onChange={(e) => handleNumChange("holidayOvertimeMultiplier", e.target.value)} style={{ width: "100%" }} />
-            </Field>
-
-            <hr style={{ borderColor: T.border, margin: "16px 0", opacity: 0.5 }} />
-
-            <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, textTransform: "uppercase", marginBottom: 10 }}>Yol Ücreti Ayarları</div>
-
-            <Field T={T} label="Gidiş Yol Ücreti (₺)" hint="Günlük gidiş için varsayılan yol parası">
-              <input type="text" inputMode="decimal" value={numDrafts.transportGo} onChange={(e) => handleNumChange("transportGo", e.target.value)} style={{ width: "100%" }} />
-            </Field>
-
-            <Field T={T} label="Geliş Yol Ücreti (₺)" hint="Günlük dönüş için varsayılan yol parası">
-              <input type="text" inputMode="decimal" value={numDrafts.transportReturn} onChange={(e) => handleNumChange("transportReturn", e.target.value)} style={{ width: "100%" }} />
-            </Field>
-          </div>
-
-          <div style={{ marginTop: 14, background: T.surface, border: `1px solid ${T.border}`, borderTop: `2px solid ${T.accent}`, borderRadius: 16, padding: "14px 16px", boxShadow: T.shadow, marginBottom: 20 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-              <span style={{ fontSize: 13, color: T.dim }}>Standart net mesai</span>
-              <span className="mono" style={{ fontSize: 14, fontWeight: 700 }}>{fmtHours(standardNet)}</span>
+              <button onClick={handleSave} style={{ width: "100%", background: isDirty ? T.accent : T.surface3, color: isDirty ? T.accentText : T.dim, border: "none", borderRadius: 14, padding: "14px 0", fontSize: 15, fontWeight: 700, cursor: isDirty ? "pointer" : "default", transition: "all .2s ease", marginBottom: 18 }}>
+                {isDirty ? "Ayarları Kaydet" : "Ayarlar Güncel"}
+              </button>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: 13, color: T.dim }}>Hesaplanan saatlik ücret</span>
-              <span className="mono" style={{ fontSize: 16, fontWeight: 700, color: T.accent }}>{fmtMoney(hourlyRate)}/sa</span>
+
+            <div style={{ background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 16, padding: 16, marginBottom: 20 }}>
+              <div style={{ fontSize: 12, letterSpacing: 1, color: T.accent, fontWeight: 700, textTransform: "uppercase", marginBottom: 14 }}>
+                "{activeProjName}" Özel Ayarları
+              </div>
+
+              <Field T={T} label="Günlük yevmiye (₺)" hint="Bu projede net mesai için kazanılan tutar">
+                <input type="text" inputMode="decimal" value={numDrafts.dailyWage} onChange={(e) => handleNumChange("dailyWage", e.target.value)} style={{ width: "100%" }} />
+              </Field>
+
+              <Field T={T} label="Standart mesai saatleri" hint="Varsayılan başlangıç ve bitiş">
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <input type="time" value={pSettings.standardStart} onChange={(e) => commitTimeField("standardStart", e.target.value)} style={{ flex: 1 }} />
+                  <span style={{ color: T.dim2 }}>–</span>
+                  <input type="time" value={pSettings.standardEnd} onChange={(e) => commitTimeField("standardEnd", e.target.value)} style={{ flex: 1 }} />
+                </div>
+              </Field>
+
+              <Field T={T} label="Günlük mola saati" hint="Toplam çalışma süresinden düşülür">
+                <input type="text" inputMode="decimal" value={numDrafts.dailyBreakHours} onChange={(e) => handleNumChange("dailyBreakHours", e.target.value)} style={{ width: "100%" }} />
+              </Field>
+
+              <Field T={T} label="Fazla mesai çarpanı" hint="Standart saati aşan mesaiye uygulanır (örn. 1.5)">
+                <input type="text" inputMode="decimal" value={numDrafts.otMultiplier} onChange={(e) => handleNumChange("otMultiplier", e.target.value)} style={{ width: "100%" }} />
+              </Field>
+
+              <Field T={T} label="Cumartesi mesai çarpanı" hint="Cumartesi normal çalışma saatlerine uygulanır (örn. 1.5)">
+                <input type="text" inputMode="decimal" value={numDrafts.saturdayMultiplier} onChange={(e) => handleNumChange("saturdayMultiplier", e.target.value)} style={{ width: "100%" }} />
+              </Field>
+
+              <Field T={T} label="Cumartesi fazla mesai çarpanı" hint="Cumartesi standart çalışma süresini aşan ek saatlere uygulanır (örn. 2)">
+                <input type="text" inputMode="decimal" value={numDrafts.saturdayOvertimeMultiplier} onChange={(e) => handleNumChange("saturdayOvertimeMultiplier", e.target.value)} style={{ width: "100%" }} />
+              </Field>
+
+              <Field T={T} label="Resmi tatil / hafta tatili çarpanı" hint="Pazar ve işaretlenen resmi tatil günlerinin normal çalışma saatlerine uygulanır (örn. 2)">
+                <input type="text" inputMode="decimal" value={numDrafts.holidayMultiplier} onChange={(e) => handleNumChange("holidayMultiplier", e.target.value)} style={{ width: "100%" }} />
+              </Field>
+
+              <Field T={T} label="Resmi tatil / hafta tatili fazla mesai çarpanı" hint="Pazar ve işaretlenen resmi tatil günlerinde standart süreyi aşan ek saatlere uygulanır (örn. 3)">
+                <input type="text" inputMode="decimal" value={numDrafts.holidayOvertimeMultiplier} onChange={(e) => handleNumChange("holidayOvertimeMultiplier", e.target.value)} style={{ width: "100%" }} />
+              </Field>
+
+              <hr style={{ borderColor: T.border, margin: "16px 0", opacity: 0.5 }} />
+
+              <div style={{ fontSize: 11, letterSpacing: 1, color: T.dim2, fontWeight: 700, textTransform: "uppercase", marginBottom: 10 }}>Yol Ücreti Ayarları</div>
+
+              <Field T={T} label="Gidiş Yol Ücreti (₺)" hint="Günlük gidiş için varsayılan yol parası">
+                <input type="text" inputMode="decimal" value={numDrafts.transportGo} onChange={(e) => handleNumChange("transportGo", e.target.value)} style={{ width: "100%" }} />
+              </Field>
+
+              <Field T={T} label="Geliş Yol Ücreti (₺)" hint="Günlük dönüş için varsayılan yol parası">
+                <input type="text" inputMode="decimal" value={numDrafts.transportReturn} onChange={(e) => handleNumChange("transportReturn", e.target.value)} style={{ width: "100%" }} />
+              </Field>
             </div>
           </div>
-
-          <button onClick={handleSave} style={{ width: "100%", background: isDirty ? T.accent : T.surface3, color: isDirty ? T.accentText : T.dim, border: "none", borderRadius: 14, padding: "14px 0", fontSize: 15, fontWeight: 700, cursor: isDirty ? "pointer" : "default", transition: "all .2s ease" }}>
-            {isDirty ? "Ayarları Kaydet" : "Ayarlar Güncel"}
-          </button>
 
           {deleteTarget && (
             <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 120, padding: 20 }}>
@@ -1760,9 +2069,9 @@
 
     function Field({ T, label, hint, children }) {
       return (
-        <div style={{ marginBottom: 16 }}>
+        <div style={{ marginBottom: 14 }}>
           <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 2 }}>{label}</div>
-          {hint && <div style={{ fontSize: 11.5, color: T.dim2, marginBottom: 7 }}>{hint}</div>}
+          {hint && <div style={{ fontSize: 11.5, color: T.dim2, marginBottom: 6 }}>{hint}</div>}
           {children}
         </div>
       );
@@ -1770,8 +2079,8 @@
 
     function SheetShell({ T, onClose, eyebrow, title, children }) {
       return (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "flex-end", zIndex: 50 }} onClick={onClose}>
-          <div className="sheet" onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxHeight: "88%", overflowY: "auto", background: T.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, borderTop: `1px solid ${T.border}`, padding: "10px 18px 22px" }}>
+        <div className="sheet-backdrop" onClick={onClose}>
+          <div className="sheet sheet-box" onClick={(e) => e.stopPropagation()}>
             <div style={{ width: 36, height: 4, borderRadius: 999, background: T.border, margin: "4px auto 14px" }} />
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
               <div>
@@ -1791,18 +2100,125 @@
     function ProfileSheet({ T, profile, onClose, onSave }) {
       const [firstName, setFirstName] = useState(profile.firstName || "");
       const [lastName, setLastName] = useState(profile.lastName || "");
+      const [birthDate, setBirthDate] = useState(profile.birthDate || "");
+      const [profession, setProfession] = useState(profile.profession || "");
+      const [phone, setPhone] = useState(profile.phone || "");
+      const [bloodType, setBloodType] = useState(profile.bloodType || "");
+      const [bio, setBio] = useState(profile.bio || "");
+      const [photoURL, setPhotoURL] = useState(profile.photoURL || "");
+      const [saving, setSaving] = useState(false);
+      const avatarInputRef = useRef(null);
+
+      const handleAvatarPick = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (file.size > 5 * 1024 * 1024) {
+          alert("Lütfen 5MB'dan küçük bir fotoğraf seçiniz.");
+          return;
+        }
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          setPhotoURL(String(reader.result || ""));
+        };
+        reader.readAsDataURL(file);
+        if (avatarInputRef.current) avatarInputRef.current.value = "";
+      };
+
+      const submit = async () => {
+        setSaving(true);
+        try {
+          await onSave({
+            firstName: firstName.trim(),
+            lastName: lastName.trim(),
+            birthDate,
+            profession: profession.trim(),
+            phone: phone.trim(),
+            bloodType,
+            bio: bio.trim(),
+            photoURL
+          });
+        } finally {
+          setSaving(false);
+        }
+      };
+
       return (
-        <SheetShell T={T} onClose={onClose} eyebrow="Profil" title="Kişisel bilgiler">
-          <div style={{ marginTop: 14 }}>
-            <Field T={T} label="Ad" hint="Ana sayfada bu isimle karşılanırsınız">
+        <SheetShell T={T} onClose={onClose} eyebrow="Profil" title="Kişisel Bilgiler">
+          {/* Profil Fotoğrafı Alanı */}
+          <div style={{ display: "flex", alignItems: "center", gap: 14, background: T.surface2, border: `1px solid ${T.border}`, borderRadius: 14, padding: 12, marginTop: 8, marginBottom: 16 }}>
+            {photoURL ? (
+              <img src={photoURL} alt="Profil" style={{ width: 64, height: 64, borderRadius: "50%", objectFit: "cover", border: `2px solid ${T.accent}`, flexShrink: 0 }} />
+            ) : (
+              <div className="mono" style={{ width: 64, height: 64, borderRadius: "50%", background: T.accent, color: T.accentText, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 700, flexShrink: 0 }}>
+                {initialsOf(firstName, lastName)}
+              </div>
+            )}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 700 }}>Profil Fotoğrafı</div>
+              <div style={{ fontSize: 11.5, color: T.dim, marginTop: 2, marginBottom: 8 }}>PNG veya JPG (en fazla 5 MB)</div>
+              <input type="file" accept="image/*" ref={avatarInputRef} onChange={handleAvatarPick} style={{ display: "none" }} />
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" onClick={() => avatarInputRef.current && avatarInputRef.current.click()} style={{ background: T.surface3, color: T.text, border: `1px solid ${T.border}`, borderRadius: 9, padding: "6px 11px", fontSize: 12, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  <Icon name="camera" size={13} color={T.accent} /> {photoURL ? "Fotoğrafı Değiştir" : "Fotoğraf Ekle"}
+                </button>
+                {photoURL && (
+                  <button type="button" onClick={() => setPhotoURL("")} style={{ background: "transparent", color: T.danger, border: `1px solid ${T.border}`, borderRadius: 9, padding: "6px 10px", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
+                    Kaldır
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="profile-grid-2">
+            <Field T={T} label="Ad">
               <input type="text" value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="Adınız" style={{ width: "100%" }} />
             </Field>
-            <Field T={T} label="Soyad" hint="">
+            <Field T={T} label="Soyad">
               <input type="text" value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="Soyadınız" style={{ width: "100%" }} />
             </Field>
           </div>
-          <button onClick={() => onSave({ firstName, lastName })} style={{ width: "100%", background: T.accent, color: T.accentText, border: "none", borderRadius: 14, padding: "14px 0", fontSize: 15, fontWeight: 700, cursor: "pointer", marginTop: 6 }}>
-            Kaydet
+
+          <div className="profile-grid-2">
+            <Field T={T} label="Doğum Tarihi">
+              <input type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} style={{ width: "100%" }} />
+            </Field>
+            <Field T={T} label="Kan Grubu">
+              <select value={bloodType} onChange={(e) => setBloodType(e.target.value)} style={{ width: "100%" }}>
+                <option value="">Seçiniz</option>
+                <option value="A Rh+">A Rh+</option>
+                <option value="A Rh-">A Rh-</option>
+                <option value="B Rh+">B Rh+</option>
+                <option value="B Rh-">B Rh-</option>
+                <option value="AB Rh+">AB Rh+</option>
+                <option value="AB Rh-">AB Rh-</option>
+                <option value="0 Rh+">0 Rh+</option>
+                <option value="0 Rh-">0 Rh-</option>
+              </select>
+            </Field>
+          </div>
+
+          <div className="profile-grid-2">
+            <Field T={T} label="Meslek / Unvan">
+              <input type="text" value={profession} onChange={(e) => setProfession(e.target.value)} placeholder="Örn: Elektrik Teknisyeni" style={{ width: "100%" }} />
+            </Field>
+            <Field T={T} label="Telefon">
+              <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="05XX XXX XX XX" style={{ width: "100%" }} />
+            </Field>
+          </div>
+
+          <Field T={T} label="Kısa Not / Acil Durum Bilgisi">
+            <textarea
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              placeholder="Acil durum kişisi, uzmanlık alanı veya kısa bilgi..."
+              rows={2}
+              style={{ width: "100%", resize: "vertical" }}
+            />
+          </Field>
+
+          <button disabled={saving} onClick={submit} style={{ width: "100%", background: T.accent, color: T.accentText, border: "none", borderRadius: 14, padding: "14px 0", fontSize: 15, fontWeight: 700, cursor: saving ? "default" : "pointer", opacity: saving ? 0.7 : 1, marginTop: 4 }}>
+            {saving ? "Kaydediliyor…" : "Bilgileri Kaydet"}
           </button>
         </SheetShell>
       );
@@ -2012,6 +2428,36 @@
                   <span>Net Saat ({pSet.dailyBreakHours}s Mola):</span>
                   <span className="mono" style={{ color: T.text, fontWeight: 600 }}>{fmtHours(p.netHours)}</span>
                 </div>
+                {p.isSaturday && !p.isHoliday && (
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.ot, marginBottom: 4 }}>
+                    <span>Cumartesi mesai çarpanı ({pSet.saturdayMultiplier}x):</span>
+                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.normalHours)}</span>
+                  </div>
+                )}
+                {p.isSaturday && !p.isHoliday && p.otHours > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.ot, marginBottom: 4 }}>
+                    <span>Cumartesi fazla mesai ({pSet.saturdayOvertimeMultiplier}x):</span>
+                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.otHours)}</span>
+                  </div>
+                )}
+                {p.isHoliday && (
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.holiday, marginBottom: 4 }}>
+                    <span>Resmi tatil / hafta tatili ({pSet.holidayMultiplier}x):</span>
+                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.normalHours)}</span>
+                  </div>
+                )}
+                {p.isHoliday && p.otHours > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.holiday, marginBottom: 4 }}>
+                    <span>Tatil günü fazla mesai ({pSet.holidayOvertimeMultiplier}x):</span>
+                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.otHours)}</span>
+                  </div>
+                )}
+                {!p.isSaturday && !p.isHoliday && p.otHours > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.ot, marginBottom: 4 }}>
+                    <span>Fazla Mesai ({pSet.otMultiplier}x):</span>
+                    <span className="mono" style={{ fontWeight: 600 }}>{fmtHours(p.otHours)}</span>
+                  </div>
+                )}
                 {currentTransportPay > 0 && (
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.normal, marginBottom: 4 }}>
                     <span>Toplam Yol Ücreti:</span>
